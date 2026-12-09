@@ -19,6 +19,7 @@ A running `php-fpm*` process and pool configs under `/etc/php/*/fpm/pool.d/*.con
 | `phpfpm.top` | table | Top requests of the last 5 min from the access log: count, avg/max time, 5xx; ids folded to `{id}`; sorted by total time | zoom |
 | `phpfpm.pools` | table | All pools at once: workers, queue, req/s, slow, RSS | - |
 | `phpfpm.active`, `phpfpm.rate`, `phpfpm.queue` | sparkline | Busy workers, requests/s, listen queue over time | active, rate in prod, dev |
+| `phpfpm.memory`, `phpfpm.cpu` | sparkline | RSS and CPU used by the pool's workers over time (100% = one core) | - |
 | `phpfpm.access` | logstream | Pool `access.log`, coloured by HTTP status; own status polls hidden | zoom |
 | `phpfpm.errors` | logstream | php-fpm and PHP errors (`error_log`) | prod, dev, zoom |
 
