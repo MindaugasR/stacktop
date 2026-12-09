@@ -1,0 +1,30 @@
+# Caddy with the admin API on its default port and JSON logs in a file.
+#
+# In the Caddyfile:
+#
+#   {
+#       servers {
+#           metrics          # request rate, latency, in flight
+#       }
+#   }
+#   example.com {
+#       log {
+#           output file /var/log/caddy/access.log
+#           format json
+#       }
+#       reverse_proxy 127.0.0.1:8000
+#   }
+pages:
+  - name: web
+    rows:
+      - widgets: [caddy.stats, caddy.rate, caddy.latency]
+      - widgets: [caddy.requests:2, caddy.status]
+      - widgets: [caddy.sites, caddy.upstreams]
+      - widgets: [caddy.top, caddy.slowest]
+      - widgets: [caddy.errors]
+
+modules:
+  caddy:
+    admin: http://127.0.0.1:2019
+    access_log: /var/log/caddy/access.log
+    ignore_paths: ["/health"]
