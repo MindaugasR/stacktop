@@ -40,3 +40,13 @@ zoom:
 - Widgets whose module was not detected stay in your views (they show
   "waiting for data"). Unknown ids or keys are listed in the help screen (`?`).
 - Without a `zoom:` entry nothing changes: `enter` zooms the widget as before.
+
+## Telling which panels have more behind them
+
+A title that ends in `»` (for example `running queries (mysql) »`) means `enter`
+shows more than the widget itself: a view you configured, or the companion
+panels its module provides. Plain widgets have no mark.
+
+Inside a zoom, `tab` / `shift+tab` move between its panels (the widget, then its
+details); `enter` on a detail panel opens it on a screen of its own (or its own
+view, if you configured one) and the header path grows; `esc` goes back one step.

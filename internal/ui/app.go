@@ -68,6 +68,8 @@ type Model struct {
 	page    int
 	focus   int
 	zoom    bool
+	zfocus  int           // while zoomed: 0 is the widget, 1.. its detail panels
+	zframe  bool          // this view exists only to zoom one widget opened from another zoom
 	sub     []layout.Page // screens of the zoom view we are in; nil at the top level
 	key     string        // what opened them (a zoom key); "" at the top level
 	parents []viewState   // the screens we came from, nearest last
@@ -89,6 +91,8 @@ type viewState struct {
 	page  int
 	focus int
 	zoom  bool
+	zf    int
+	zfr   bool
 }
 
 // pages are the screens in view now: the top-level layout, or those of the zoom
@@ -102,15 +106,37 @@ func (m *Model) pages() []layout.Page {
 
 // openView puts a zoom view on top of the current screen.
 func (m *Model) openView(key string, pages []layout.Page) {
-	m.parents = append(m.parents, viewState{m.sub, m.key, m.page, m.focus, m.zoom})
-	m.sub, m.key, m.page, m.focus, m.zoom = pages, key, 0, 0, false
+	m.parents = append(m.parents, viewState{m.sub, m.key, m.page, m.focus, m.zoom, m.zfocus, m.zframe})
+	m.sub, m.key, m.page, m.focus, m.zoom, m.zfocus, m.zframe = pages, key, 0, 0, false, 0, false
+}
+
+// openZoomOf opens the screen behind a panel of the current zoom: the widget's
+// own zoom view when it has one, else the widget zoomed on a screen of its own,
+// so the path in the header grows and esc steps back.
+func (m *Model) openZoomOf(id string) {
+	if key, pages, ok := m.zoomView(id); ok {
+		m.openView(key, pages)
+		return
+	}
+	one := layout.Page{Name: id, Rows: []layout.Row{{Cells: []layout.Cell{{WidgetID: id, Weight: 1}}}}}
+	m.openView(id, []layout.Page{one})
+	m.zoom, m.zframe = true, true
+}
+
+// hasMore reports whether enter on the widget shows more than the widget
+// itself: a view of the user's own, or the panels its module declares.
+func (m *Model) hasMore(id string) bool {
+	if _, _, ok := m.zoomView(id); ok {
+		return true
+	}
+	return len(m.detailsOf(id)) > 0
 }
 
 // closeView goes back to the screen the current view was opened from.
 func (m *Model) closeView() {
 	p := m.parents[len(m.parents)-1]
 	m.parents = m.parents[:len(m.parents)-1]
-	m.sub, m.key, m.page, m.focus, m.zoom = p.sub, p.key, p.page, p.focus, p.zoom
+	m.sub, m.key, m.page, m.focus, m.zoom, m.zfocus, m.zframe = p.sub, p.key, p.page, p.focus, p.zoom, p.zf, p.zfr
 }
 
 // zoomView is the screen `enter` opens for id, unless that is the view we are
@@ -138,7 +164,7 @@ func (m *Model) zoomView(id string) (key string, pages []layout.Page, ok bool) {
 // breadcrumb is where we are, for the header: the zoom views we passed through
 // and, in the current one, the page.
 func (m *Model) breadcrumb() string {
-	if m.sub == nil {
+	if m.sub == nil && !m.zoom {
 		return ""
 	}
 	var keys []string
@@ -146,10 +172,26 @@ func (m *Model) breadcrumb() string {
 		if p.key != "" {
 			keys = append(keys, p.key)
 		}
+		if p.zoom && !p.zfr { // we left a zoom of this widget to open one of its panels
+			pages := p.sub
+			if pages == nil {
+				pages = m.o.Layout.Pages
+			}
+			if p.page < len(pages) {
+				if ids := pages[p.page].WidgetIDs(); len(ids) > 0 {
+					keys = append(keys, ids[min(p.focus, len(ids)-1)])
+				}
+			}
+		}
 	}
-	keys = append(keys, m.key)
-	if pgs := m.pages(); len(pgs) > 1 && m.page < len(pgs) && pgs[m.page].Name != "" && pgs[m.page].Name != m.key {
+	if m.key != "" {
+		keys = append(keys, m.key)
+	}
+	if pgs := m.pages(); m.sub != nil && len(pgs) > 1 && m.page < len(pgs) && pgs[m.page].Name != "" && pgs[m.page].Name != m.key {
 		keys = append(keys, pgs[m.page].Name)
+	}
+	if ids := m.pageIDs(); m.zoom && !m.zframe && len(ids) > 0 {
+		keys = append(keys, ids[min(m.focus, len(ids)-1)])
 	}
 	return " › " + strings.Join(keys, " › ")
 }
@@ -289,6 +331,16 @@ func (m *Model) visibleIDs() []string {
 	return append(slices.Clone(ids), m.detailsOf(ids[min(m.focus, len(ids)-1)])...)
 }
 
+// zoomPanels are the panels of the zoom in view: the widget, then its details.
+func (m *Model) zoomPanels() []string {
+	ids := m.pageIDs()
+	if len(ids) == 0 {
+		return nil
+	}
+	id := ids[min(m.focus, len(ids)-1)]
+	return append([]string{id}, m.detailsOf(id)...)
+}
+
 func (m *Model) detailsOf(id string) []string {
 	if info, ok := m.o.Registry.Widget(id); ok {
 		return info.Detail
@@ -371,11 +423,11 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		if m.help {
 			m.help = false
-		} else if m.zoom {
-			m.zoom = false
+		} else if m.zoom && !m.zframe {
+			m.zoom, m.zfocus = false, 0
 			m.sticky.reset()
 			m.requestVisible()
-		} else if len(m.parents) > 0 {
+		} else if m.zframe || len(m.parents) > 0 {
 			m.closeView()
 			m.sticky.reset()
 			if m.paused {
@@ -384,26 +436,42 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.requestVisible()
 		}
 	case "enter":
-		if !m.zoom && len(ids) > 0 {
+		if m.zoom {
+			if d := m.zoomPanels(); m.zfocus > 0 && m.zfocus < len(d) {
+				m.openZoomOf(d[m.zfocus])
+				if m.paused {
+					m.freeze()
+				}
+				m.sticky.reset()
+				m.requestVisible()
+			}
+		} else if len(ids) > 0 {
 			if key, pages, ok := m.zoomView(ids[min(m.focus, len(ids)-1)]); ok {
 				m.openView(key, pages)
 				if m.paused {
 					m.freeze()
 				}
 			} else {
-				m.zoom = true
+				m.zoom, m.zfocus = true, 0
 			}
 			m.sticky.reset()
 			m.requestVisible()
 		}
 	case "tab":
-		if n := len(ids); n > 0 {
+		if m.zoom {
+			m.zfocus = (m.zfocus + 1) % max(len(m.zoomPanels()), 1)
+			m.sticky.reset()
+		} else if n := len(ids); n > 0 {
 			m.focus = (m.focus + 1) % n
 			m.sticky.reset()
 			m.requestVisible()
 		}
 	case "shift+tab":
-		if n := len(ids); n > 0 {
+		if m.zoom {
+			n := max(len(m.zoomPanels()), 1)
+			m.zfocus = (m.zfocus + n - 1) % n
+			m.sticky.reset()
+		} else if n := len(ids); n > 0 {
 			m.focus = (m.focus + n - 1) % n
 			m.sticky.reset()
 			m.requestVisible()
@@ -421,7 +489,7 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		if len(s) == 1 && s[0] >= '1' && s[0] <= '9' {
 			if idx := int(s[0] - '1'); idx < len(m.pages()) && idx != m.page {
-				m.page, m.focus, m.zoom = idx, 0, false
+				m.page, m.focus, m.zoom, m.zfocus = idx, 0, false, 0
 				m.sticky.reset()
 				if m.paused {
 					m.freeze()
@@ -485,7 +553,11 @@ func (m *Model) panelFor(id string, w, h int, focused bool) []string {
 		}
 		content = renderWidget(m.th, snap, w-2, h-2, floor, m.zoom) // zoomed logs wrap, so long statements are not cut
 	}
-	return renderPanel(m.th, m.titleOf(id), content, w, h, focused)
+	title := m.titleOf(id)
+	if m.hasMore(id) && !(m.zoom && len(m.zoomPanels()) > 0 && m.zoomPanels()[0] == id) {
+		title += " »" // enter opens more than this widget
+	}
+	return renderPanel(m.th, title, content, w, h, focused)
 }
 
 func (m *Model) renderPage(w, h int) []string {
@@ -526,7 +598,7 @@ func (m *Model) renderZoom(w, h int) []string {
 	if h-mainH-len(ctl) < minDetailH {
 		return m.panelFor(id, w, h, true) // too small for details; show the widget alone
 	}
-	out := m.panelFor(id, w, mainH, true)
+	out := m.panelFor(id, w, mainH, m.zfocus == 0)
 	out = append(out, ctl...)
 	return append(out, m.renderDetails(details, w, h-mainH-len(ctl))...)
 }
@@ -585,7 +657,7 @@ func (m *Model) renderDetails(ids []string, w, h int) []string {
 		if ok {
 			segs := make([][]string, h)
 			for i, id := range ids {
-				for r, line := range m.panelFor(id, widths[i], h, false) {
+				for r, line := range m.panelFor(id, widths[i], h, i+1 == m.zfocus) {
 					segs[r] = append(segs[r], line)
 				}
 			}
@@ -598,7 +670,7 @@ func (m *Model) renderDetails(ids []string, w, h int) []string {
 	}
 	var out []string
 	for i, hh := range m.detailHeights(ids, h) {
-		out = append(out, m.panelFor(ids[i], w, hh, false)...)
+		out = append(out, m.panelFor(ids[i], w, hh, i+1 == m.zfocus)...)
 	}
 	return append(out, blank(w, h-len(out))...)
 }
@@ -791,13 +863,20 @@ func (m *Model) renderFooter() string {
 	if m.zoom || len(m.parents) > 0 {
 		keys = "esc back  " + keys
 	}
+	if m.zoom {
+		keys = strings.Replace(keys, "tab focus  enter zoom", "tab next panel  enter open »", 1)
+	}
 	left := m.th.Muted.Render(keys)
 	var right string
 	if m.paused {
 		right = m.th.Warn.Render("PAUSED")
 	}
 	if ids := m.pageIDs(); m.focus < len(ids) && m.w >= 80 {
-		f := m.th.Muted.Render(m.titleOf(ids[m.focus]))
+		fid := ids[m.focus]
+		if p := m.zoomPanels(); m.zoom && m.zfocus < len(p) {
+			fid = p[m.zfocus]
+		}
+		f := m.th.Muted.Render(m.titleOf(fid))
 		if right != "" {
 			right = f + "  " + right
 		} else {
@@ -814,8 +893,8 @@ func (m *Model) renderFooter() string {
 func (m *Model) renderHelp(w, h int) []string {
 	lines := []string{
 		m.th.Accent.Render("Keys"),
-		"  tab / shift+tab   focus next / previous panel",
-		"  enter / esc       zoom focused panel, with details / back",
+		"  tab / shift+tab   focus next / previous panel (inside a zoom: its panels)",
+		"  enter / esc       open the focused panel / back one level; » in a title = there is more behind it",
 		"  p                 pause / resume updates",
 		"  1-9               switch page",
 		"  ?                 this help",

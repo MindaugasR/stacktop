@@ -459,10 +459,14 @@ func TestZoomRequestsDetailWidgets(t *testing.T) {
 	has := func(id string) bool { return slices.Contains(f.vis.last(), id) }
 	f.press("enter")
 	eventually(t, func() bool { return has("system.cpu.info") && has("system.cpu.cores") }, "detail widgets visible while zoomed")
-	f.press("tab") // zoomed focus moves to system.memory, which has no details
-	eventually(t, func() bool { return !has("system.cpu.info") }, "cpu details released when focus moves")
+	f.press("tab") // inside a zoom tab walks the panels of that zoom, it does not leave for the next widget
+	if f.m.zfocus != 1 || f.m.pageIDs()[f.m.focus] != "system.cpu" || !has("system.cpu.cores") {
+		t.Errorf("tab stays in the zoom: zfocus=%d", f.m.zfocus)
+	}
 	f.press("shift+tab")
-	eventually(t, func() bool { return has("system.cpu.cores") }, "back on cpu")
+	if f.m.zfocus != 0 {
+		t.Errorf("zfocus %d", f.m.zfocus)
+	}
 	f.press("esc")
 	eventually(t, func() bool { return !has("system.cpu.cores") && has("system.cpu") }, "details released on esc")
 }
@@ -847,5 +851,47 @@ func TestWidgetWithoutZoomViewKeepsDefaultZoom(t *testing.T) {
 	f.press("enter") // system.cpu has none
 	if !f.m.zoom || len(f.m.parents) != 0 {
 		t.Errorf("zoom=%v parents=%d", f.m.zoom, len(f.m.parents))
+	}
+}
+
+func TestZoomPanelsOpenTheirOwnZoomAndShowBreadcrumb(t *testing.T) {
+	f := newFixture(t)
+	f.resize(120, 40)
+	head := func() string { return strings.Split(f.m.Content(), "\n")[0] }
+	f.press("enter") // cpu: a zoom with details
+	if !strings.HasPrefix(head(), "stacktop › system.cpu") || f.m.zoom != true || len(f.m.parents) != 0 {
+		t.Errorf("a plain zoom is on the path too: %q", head())
+	}
+	f.press("tab")
+	if f.m.zfocus != 1 {
+		t.Fatalf("zfocus %d", f.m.zfocus)
+	}
+	f.press("enter") // the first detail panel, zoomed on a screen of its own
+	if len(f.m.parents) != 1 || !f.m.zoom || !f.m.zframe {
+		t.Fatalf("parents=%d zoom=%v zframe=%v", len(f.m.parents), f.m.zoom, f.m.zframe)
+	}
+	if !strings.HasPrefix(head(), "stacktop › system.cpu › system.cpu.info") {
+		t.Errorf("the path grows: %q", head())
+	}
+	f.press("esc") // one esc is enough: that screen only existed to show the widget
+	if len(f.m.parents) != 0 || !f.m.zoom || f.m.zfocus != 1 || f.m.zframe {
+		t.Errorf("back in the cpu zoom on the same panel: parents=%d zoom=%v zfocus=%d", len(f.m.parents), f.m.zoom, f.m.zfocus)
+	}
+	f.press("esc")
+	if f.m.zoom || strings.Contains(head(), "›") {
+		t.Errorf("out again: %q", head())
+	}
+}
+
+func TestPanelsThatOpenMoreAreMarked(t *testing.T) {
+	f := newFixture(t)
+	f.m.o.Layout.Zoom = map[string][]layout.Page{"nginx.requests": zoomPages(map[string][]string{"x": {"nginx.requests"}})}
+	f.resize(140, 40)
+	c := f.m.Content()
+	if !strings.Contains(c, "cpu »") || !strings.Contains(c, "requests (nginx) »") {
+		t.Errorf("widgets with details or a view of their own carry a »:\n%s", c)
+	}
+	if strings.Contains(c, "memory »") || strings.Contains(c, "disk »") {
+		t.Error("plain widgets carry none")
 	}
 }

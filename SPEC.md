@@ -195,7 +195,7 @@ If both `nginx` and `logs` follow `/var/log/nginx/access.log`, the file is taile
 
 Modules stay declarative: they say *what* can be shown and controlled, the core draws it and handles the keys, so every module looks and behaves alike and themes / `NO_COLOR` apply everywhere.
 
-- **Detail widgets.** `Enter` on a widget zooms it. Widgets listed in `WidgetSpec.Detail` are drawn below it (side by side from 100 columns). They have no `DefaultIn`; the scheduler treats them as visible, and so the module collects them, only while the parent is zoomed. `tab` / `shift+tab` still move to the next widget and its details.
+- **Detail widgets.** `Enter` on a widget zooms it. Widgets listed in `WidgetSpec.Detail` are drawn below it (side by side from 100 columns). They have no `DefaultIn`; the scheduler treats them as visible, and so the module collects them, only while the parent is zoomed. Inside a zoom `tab` / `shift+tab` walk the panels of that zoom (the widget, then its details), and `enter` on a detail panel opens that panel on a screen of its own, so zooms nest like user views do. The header always shows the path (`stacktop › mysql.stats › mysql.slow`), `esc` steps back one level. A panel title ends in ` »` when `enter` shows more than the widget itself (details or a user view).
 - **Controls.** `WidgetSpec.Controls` declares controls of the zoomed widget, drawn in a bar under it:
 
   | Kind | Keys | State | Examples |
