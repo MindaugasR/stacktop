@@ -2,6 +2,7 @@
 package all
 
 import (
+	_ "github.com/stacktop/stacktop/modules/docker"
 	_ "github.com/stacktop/stacktop/modules/logs"
 	_ "github.com/stacktop/stacktop/modules/nginx"
 	_ "github.com/stacktop/stacktop/modules/system"
