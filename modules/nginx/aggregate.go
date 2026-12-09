@@ -248,7 +248,7 @@ func statusSeverity(s int) module.Severity {
 
 func (a *aggregator) row(r recent) []module.Cell {
 	cells := []module.Cell{
-		{Text: r.e.time.Format("15:04:05")},
+		{Text: r.e.time.Local().Format("15:04:05")},
 		{Text: fmt.Sprint(r.e.status), Severity: statusSeverity(r.e.status)},
 		{Text: r.e.method},
 		{Text: r.e.path},
