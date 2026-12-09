@@ -156,9 +156,38 @@ func orderedIfaces(ifs []module.NetIface) []module.NetIface {
 type connKey struct{ local, remote netip.AddrPort }
 
 type trackedConn struct {
-	first   time.Time
-	inbound bool
-	iface   string
+	first      time.Time
+	inbound    bool
+	iface      string
+	sent, recv uint64 // last known byte counters, for the closing line
+	haveBytes  bool
+}
+
+// classifyConn says which interface a connection belongs to (the one that owns
+// its local address; "?" if none does) and whether it was accepted by one of
+// our listeners.
+func classifyConn(local netip.AddrPort, owners map[netip.Addr]string, listeners map[uint16][]netip.Addr) (iface string, inbound bool) {
+	iface = owners[local.Addr()]
+	if iface == "" {
+		iface = "?"
+	}
+	for _, a := range listeners[local.Port()] {
+		if a.IsUnspecified() || a == local.Addr() {
+			return iface, true
+		}
+	}
+	return iface, false
+}
+
+// listenerPorts collects the local addresses of every listening socket by port.
+func listenerPorts(conns []module.Conn) map[uint16][]netip.Addr {
+	out := map[uint16][]netip.Addr{}
+	for _, c := range conns {
+		if c.State == module.StateListen {
+			out[c.Local.Port()] = append(out[c.Local.Port()], c.Local.Addr())
+		}
+	}
+	return out
 }
 
 type connSampler struct {
@@ -185,16 +214,6 @@ func ifaceOwners(addrs map[string][]netip.Addr) map[netip.Addr]string {
 	return out
 }
 
-// isInbound reports whether a connection was accepted by one of our listeners.
-func isInbound(c module.Conn, listeners map[uint16][]netip.Addr) bool {
-	for _, a := range listeners[c.Local.Port()] {
-		if a.IsUnspecified() || a == c.Local.Addr() {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *connSampler) sample(now time.Time) error {
 	p := s.rt.Services.Proc()
 	conns, err := p.TCPConns()
@@ -204,14 +223,20 @@ func (s *connSampler) sample(now time.Time) error {
 	addrs, _ := p.IfaceAddrs() // without addresses every connection is attributed to "?"
 	owners := ifaceOwners(addrs)
 
-	listeners := map[uint16][]netip.Addr{}
+	listeners := listenerPorts(conns)
 	cur := map[connKey]module.Conn{}
 	for _, c := range conns {
-		switch {
-		case c.State == module.StateListen:
-			listeners[c.Local.Port()] = append(listeners[c.Local.Port()], c.Local.Addr())
-		case c.State.Live():
+		if c.State.Live() {
 			cur[connKey{c.Local, c.Remote}] = c
+		}
+	}
+	// byte counters are a bonus for the closing line; the log works without them
+	counters := map[connKey]module.ConnBytes{}
+	if bs, err := p.TCPBytes(); err == nil {
+		for _, b := range bs {
+			if b.HaveBytes {
+				counters[connKey{b.Local, b.Remote}] = b
+			}
 		}
 	}
 
@@ -235,15 +260,16 @@ func (s *connSampler) sample(now time.Time) error {
 	})
 	for _, k := range keys {
 		c := cur[k]
-		if tc, seen := s.prev[k]; seen {
+		tc, seen := s.prev[k]
+		if b, ok := counters[k]; ok {
+			tc.sent, tc.recv, tc.haveBytes = b.BytesSent, b.BytesRecv, true
+		}
+		if seen {
 			next[k] = tc
 			continue
 		}
-		iface := owners[c.Local.Addr()]
-		if iface == "" {
-			iface = "?"
-		}
-		tc := trackedConn{first: now, inbound: isInbound(c, listeners), iface: iface}
+		tc.first = now
+		tc.iface, tc.inbound = classifyConn(c.Local, owners, listeners)
 		next[k] = tc
 		if baseline {
 			if existing++; listExisting && existing <= maxExisting {
@@ -262,7 +288,11 @@ func (s *connSampler) sample(now time.Time) error {
 	sort.Slice(gone, func(i, j int) bool { return gone[i].remote.String() < gone[j].remote.String() })
 	for _, k := range gone {
 		tc := s.prev[k]
-		add(tc, k, module.Conn{}, true, "after "+shortDuration(now.Sub(tc.first)))
+		note := "after " + shortDuration(now.Sub(tc.first))
+		if tc.haveBytes {
+			note += fmt.Sprintf("  ↓%s ↑%s", module.FormatBytes(float64(tc.recv)), module.FormatBytes(float64(tc.sent)))
+		}
+		add(tc, k, module.Conn{}, true, note)
 	}
 	s.prev = next
 	if len(events) > maxConnEvent {

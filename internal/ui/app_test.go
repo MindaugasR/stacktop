@@ -609,3 +609,44 @@ func TestDetailWidthsGiveTheLeftoverToTheLog(t *testing.T) {
 		}
 	}
 }
+
+func TestDetailHeightsStackedPanels(t *testing.T) {
+	f := newFixture(t)
+	ids := []string{"system.cpu.info", "system.cpu.cores", "system.network.conns"}
+	sum := func(h []int) (n int) {
+		for _, x := range h {
+			n += x
+		}
+		return
+	}
+	h := f.m.detailHeights(ids, 24)
+	if len(h) != 3 || h[0] != 6 || h[1] != 7 || h[2] != 11 || sum(h) != 24 { // 4 items + border; 4 rows + header + border; the log gets the rest
+		t.Errorf("roomy: %v", h)
+	}
+	h = f.m.detailHeights(ids, 12) // short screen: the data panels shrink, the log keeps its minimum
+	if sum(h) != 12 || len(h) != 3 || h[2] < minDetailH {
+		t.Errorf("short: %v", h)
+	}
+	h = f.m.detailHeights(ids, 9) // not even three minimum panels
+	if len(h) >= 3 || sum(h) > 9 {
+		t.Errorf("tiny: %v", h)
+	}
+	// side by side only if three panels fit at natural width
+	if _, ok := f.m.detailWidths(append(ids, "system.cpu.cores"), 100); ok {
+		t.Error("four panels in 100 columns must be stacked")
+	}
+}
+
+func TestStackedLogKeepsRoomForTables(t *testing.T) {
+	f := newFixture(t)
+	big := module.TableData{Columns: []module.Column{{Title: "A"}}}
+	for i := 0; i < 40; i++ {
+		big.Rows = append(big.Rows, []module.Cell{{Text: "row"}})
+	}
+	f.bus.Emitter("system").Emit("system.cpu.cores", big)
+	f.bus.Sync()
+	h := f.m.detailHeights([]string{"system.cpu.cores", "system.network.conns"}, 20)
+	if len(h) != 2 || h[0] > maxTableH || h[1] < logMinH || h[0]+h[1] != 20 {
+		t.Errorf("a 40-row table must not starve the log: %v", h)
+	}
+}

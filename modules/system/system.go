@@ -55,7 +55,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 		{ID: "system.disk", Title: "disk", Type: module.Gauge, Description: "Filesystem usage (modules.system.disk_path, default /)", DefaultIn: def,
 			Detail: []string{idDiskMounts, idDiskIO}},
 		{ID: idNetwork, Title: "network", Type: module.Sparkline, Description: "Network throughput (all physical interfaces, or the one picked with [ ])", DefaultIn: def,
-			Detail:   []string{idNetIfaces, idConns},
+			Detail:   []string{idNetIfaces, idNetTop, idConns},
 			Controls: []module.ControlSpec{{ID: ctlIface, Label: "interface", Kind: module.Select, Key: "[ ]", Description: "Show one network interface"}}},
 		{ID: "system.processes", Title: "processes", Type: module.Table, Description: "Top processes by CPU", DefaultIn: []string{"prod"}},
 	}, detailSpecs()...)

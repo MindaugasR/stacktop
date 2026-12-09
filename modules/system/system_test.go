@@ -103,20 +103,34 @@ func fakeAddrs() (map[string][]netip.Addr, error) {
 	}, nil
 }
 
+// fixtureBytes are the sock_diag counters of two connections of testdata/proc/net/tcp.
+func fixtureBytes() []module.ConnBytes {
+	ap := netip.MustParseAddrPort
+	return []module.ConnBytes{
+		{Local: ap("10.0.0.5:80"), Remote: ap("203.0.113.7:51322"), State: module.StateEstablished, BytesSent: 1500, BytesRecv: 90000, HaveBytes: true},
+		{Local: ap("192.168.1.20:48210"), Remote: ap("10.0.0.9:3306"), State: module.StateEstablished, BytesSent: 800, BytesRecv: 500, HaveBytes: true},
+		{Local: ap("127.0.0.1:41000"), Remote: ap("127.0.0.1:3306"), State: module.StateEstablished, BytesSent: 5, BytesRecv: 5, HaveBytes: true},
+	}
+}
+
 type fx struct {
-	rt   module.Runtime
-	rec  *recorder
-	clk  *services.FakeClock
-	root string
+	bytes []module.ConnBytes
+	rt    module.Runtime
+	rec   *recorder
+	clk   *services.FakeClock
+	root  string
 }
 
 func newFx(t *testing.T, cfg module.Config, widgets ...string) *fx {
 	root := procCopy(t)
 	clk := &services.FakeClock{T: time.Unix(1_700_000_000, 0)}
-	svc := services.New(services.Options{ProcRoot: root, Clock: clk, IfaceAddrs: fakeAddrs})
+	f := &fx{clk: clk, root: root, bytes: fixtureBytes()}
+	svc := services.New(services.Options{ProcRoot: root, Clock: clk, IfaceAddrs: fakeAddrs,
+		TCPBytes: func() ([]module.ConnBytes, error) { return f.bytes, nil }})
 	t.Cleanup(func() { svc.Close() })
-	rec := newRecorder()
-	return &fx{rt: module.Runtime{Config: cfg, Widgets: widgets, Emit: rec, Services: svc, Log: module.NopLogger{}}, rec: rec, clk: clk, root: root}
+	f.rec = newRecorder()
+	f.rt = module.Runtime{Config: cfg, Widgets: widgets, Emit: f.rec, Services: svc, Log: module.NopLogger{}}
+	return f
 }
 
 func (f *fx) tick() { f.clk.Advance(time.Second) } // moves past the ProcFS cache TTL

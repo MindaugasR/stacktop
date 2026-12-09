@@ -434,6 +434,8 @@ func (m *Model) renderZoom(w, h int) []string {
 
 const (
 	logNaturalWidth = 72
+	logMinH         = 8   // a log is what people watch; tables shrink before it does
+	maxTableH       = 12  // a stacked table shows its first rows; zoom the widget for more
 	minDetailH      = 4   // a detail panel needs a border, a header and a row
 	sideBySideAt    = 100 // detail panels sit next to each other from this width
 )
@@ -502,41 +504,51 @@ func (m *Model) renderDetails(ids []string, w, h int) []string {
 	return append(out, blank(w, h-len(out))...)
 }
 
-// detailHeights splits h between stacked detail panels: key/value panels take
-// the rows they need (shrinking if the screen is short), tables share the rest.
-// Panels that cannot get minDetailH rows are left out, from the bottom.
+// detailHeights splits h between stacked detail panels. Key/value panels and
+// tables take the rows their data needs (shrinking, tallest first, if the
+// screen is short); logs take what is left. Panels that cannot get minDetailH
+// rows are left out, from the bottom.
 func (m *Model) detailHeights(ids []string, h int) []int {
 	heights := make([]int, len(ids))
-	var tables []int
-	stats := 0
+	var logs []int
+	fixed := 0
 	for i, id := range ids {
-		if m.typeOf(id) == module.Stat {
+		snap, _ := m.src().Widget(id, 0)
+		switch m.typeOf(id) {
+		case module.Stat:
 			heights[i] = m.statRows(id)
-			stats += heights[i]
-		} else {
-			tables = append(tables, i)
+		case module.Table:
+			heights[i] = min(max(len(snap.Table.Rows)+3, minDetailH), maxTableH) // border, header, rows
+		default:
+			logs = append(logs, i)
+			continue
 		}
+		fixed += heights[i]
 	}
-	for stats+len(tables)*minDetailH > h { // shrink the tallest key/value panel
+	for fixed+len(logs)*logMinH > h { // shrink the tallest panel that can still shrink
 		tall := -1
-		for i, id := range ids {
-			if m.typeOf(id) == module.Stat && heights[i] > minDetailH && (tall < 0 || heights[i] > heights[tall]) {
-				tall = i
+		for i := range ids {
+			if slices.Contains(logs, i) || heights[i] <= minDetailH || (tall >= 0 && heights[i] <= heights[tall]) {
+				continue
 			}
+			tall = i
 		}
 		if tall < 0 {
 			break
 		}
 		heights[tall]--
-		stats--
+		fixed--
 	}
-	for n, i := range tables {
-		heights[i] = (h - stats) / len(tables)
-		if n == len(tables)-1 {
-			heights[i] = h - stats - (h-stats)/len(tables)*(len(tables)-1)
+	if len(logs) > 0 {
+		share := (h - fixed) / len(logs)
+		for n, i := range logs {
+			heights[i] = share
+			if n == len(logs)-1 {
+				heights[i] = h - fixed - share*(len(logs)-1)
+			}
 		}
 	}
-	// keep what fits, in order; the last kept panel takes any remainder
+	// keep what fits, in order
 	kept, used := 0, 0
 	for _, x := range heights {
 		if x < minDetailH || used+x > h {
@@ -546,8 +558,8 @@ func (m *Model) detailHeights(ids []string, h int) []int {
 		used += x
 	}
 	heights = heights[:kept]
-	if kept > 0 && len(tables) == 0 {
-		heights[kept-1] += h - used
+	if kept > 0 && len(logs) == 0 {
+		heights[kept-1] += h - used // the last panel absorbs the remainder
 	}
 	return heights
 }
@@ -601,8 +613,10 @@ func (m *Model) detailWidths(ids []string, w int) ([]int, bool) {
 		}
 	case need <= w:
 		widths[first] += w - need
+	case len(ids) > 2:
+		return nil, false // three or more panels that do not fit side by side are stacked instead
 	default:
-		// shrink tables in proportion, never below minTable
+		// shrink tables, widest first, never below minTable
 		over := need - w
 		for over > 0 {
 			wi := -1

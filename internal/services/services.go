@@ -26,6 +26,8 @@ type Options struct {
 	// IfaceAddrs overrides how interface addresses are read (tests); the
 	// default asks the kernel through the standard library.
 	IfaceAddrs func() (map[string][]netip.Addr, error)
+	// TCPBytes overrides the sock_diag query (tests).
+	TCPBytes func() ([]module.ConnBytes, error)
 }
 
 // New builds the shared services.
@@ -39,6 +41,9 @@ func New(o Options) *Services {
 	proc := NewProcFS(o.ProcRoot, o.Clock)
 	if o.IfaceAddrs != nil {
 		proc.ifaceAddrs = o.IfaceAddrs
+	}
+	if o.TCPBytes != nil {
+		proc.tcpBytes = o.TCPBytes
 	}
 	return &Services{
 		tailer: NewTailer(o.Clock),

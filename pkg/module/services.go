@@ -55,6 +55,9 @@ type ProcFS interface {
 	// TCPConns reads /proc/net/tcp and /proc/net/tcp6: every TCP socket of
 	// this network namespace, listeners included.
 	TCPConns() ([]Conn, error)
+	// TCPBytes asks the kernel (sock_diag, the source of `ss -i`) for the bytes
+	// moved by every open TCP connection. No privileges needed for TCP.
+	TCPBytes() ([]ConnBytes, error)
 	// IfaceAddrs maps interface name to its IP addresses.
 	IfaceAddrs() (map[string][]netip.Addr, error)
 	// Processes reads /proc/[pid]/stat for every process.
@@ -175,4 +178,14 @@ type Conn struct {
 	TxQueue, RxQueue uint64 // bytes waiting in the send / receive queue
 	UID              int
 	Inode            uint64
+}
+
+// ConnBytes is an open TCP connection with its cumulative byte counters.
+type ConnBytes struct {
+	Local, Remote        netip.AddrPort
+	State                ConnState
+	BytesSent, BytesRecv uint64 // BytesSent counts bytes the peer acknowledged
+	HaveBytes            bool   // false on kernels that do not report them
+	UID                  int
+	Inode                uint64
 }
