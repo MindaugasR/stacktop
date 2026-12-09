@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 // while its widget is on screen.
 func (s *session) pollExtras(ctx context.Context) {
 	s.pollTables(ctx)
+	s.pollHistory(ctx)
 	s.pollProcess(ctx)
 	emit := s.m.rt.Emit.Emit
 	if s.m.visible(idLocks) {
@@ -162,4 +164,89 @@ func (s *session) pollProcess(ctx context.Context) {
 		}
 		s.cpuPrev, s.cpuAt = map[int]uint64{best.PID: cur}, now
 	}
+}
+
+// histBackfill is how many already finished statements the first poll shows.
+const histBackfill = 30
+
+// pollHistory reports statements that finished since the previous poll. The
+// first poll fills the widget with the latest few from before stacktop looked
+// (their times are only approximate: the server does not give a wall clock
+// time). After that it asks every `history_interval` (default: the poll
+// interval); the query reads a small in-memory table, but statements that
+// finish between two polls and are not among a connection's last ~10 are lost,
+// which is the price of not touching the server's configuration.
+func (s *session) pollHistory(ctx context.Context) {
+	if !s.m.visible(idHistory) {
+		return
+	}
+	every := s.m.rt.Config.Duration("history_interval", 0)
+	if s.histSeen != nil && every > 0 && time.Since(s.lastHist) < every {
+		return
+	}
+	s.lastHist = time.Now()
+	rows, err := s.d.History(ctx)
+	if err != nil {
+		if !s.histWarned {
+			s.histWarned = true
+			msg := "cannot read statement history: " + err.Error() + " (needs SELECT on performance_schema)"
+			if errors.Is(err, errHistoryOff) {
+				msg = "the statement history is off. Turn it on (it only changes what performance_schema keeps in memory): UPDATE performance_schema.setup_consumers SET ENABLED = 'YES' WHERE NAME = 'events_statements_history';"
+			}
+			s.m.rt.Emit.Emit(idHistory, module.LogLine{Level: module.LevelWarn, Text: msg})
+		}
+		return
+	}
+	first := s.histSeen == nil
+	if first {
+		s.histSeen = map[int64]int64{}
+	}
+	min := s.m.rt.Config.Duration("history_min", 0)
+	redactSQL := s.m.rt.Config.Bool("redact_literals", true)
+	now := time.Now()
+	var fresh []histRow
+	for _, r := range rows {
+		if r.Event <= s.histSeen[r.Thread] {
+			continue
+		}
+		s.histSeen[r.Thread] = r.Event
+		if time.Duration(r.Ps/1000) >= min {
+			fresh = append(fresh, r)
+		}
+	}
+	if first {
+		if len(fresh) > histBackfill {
+			fresh = fresh[len(fresh)-histBackfill:]
+		}
+		if len(fresh) > 0 {
+			s.m.rt.Emit.Emit(idHistory, module.LogLine{Time: now, Level: module.LevelInfo, Text: "— what finished just before stacktop looked (times are approximate) —"})
+		}
+	}
+	for _, r := range fresh {
+		s.m.rt.Emit.Emit(idHistory, s.histLine(r, now, redactSQL))
+	}
+}
+func (s *session) histLine(r histRow, at time.Time, redactSQL bool) module.LogLine {
+	secs := float64(r.Ps) / 1e12
+	text := r.SQL
+	if redactSQL {
+		text = redact(text)
+	}
+	who := r.User
+	if r.Schema != "" {
+		who += "@" + r.Schema
+	}
+	lvl := module.LevelInfo
+	switch {
+	case secs >= 10:
+		lvl = module.LevelError
+	case secs >= 1:
+		lvl = module.LevelWarn
+	}
+	line := fmt.Sprintf("%7s  rows %d/%d  %s", fmtSecs(secs), r.Sent, r.Examined, oneLine(text, 400))
+	if r.Errno != 0 {
+		lvl = module.LevelError
+		line = fmt.Sprintf("%7s  ERROR %d: %s  %s", fmtSecs(secs), r.Errno, oneLine(r.ErrText, 120), oneLine(text, 300))
+	}
+	return module.LogLine{Time: at, Level: lvl, Source: who, Text: s.m.rt.Services.Mask(line)}
 }

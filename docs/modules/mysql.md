@@ -18,6 +18,7 @@ put the widgets on a page yourself.
 | `mysql.stats` | stat | Version, uptime, queries/s, threads vs `max_connections`, connections, slow queries, table cache | prod, dev |
 | `mysql.queries` | table | Running statements (`information_schema.PROCESSLIST`, no sleeping connections), longest first; >5 s warn, >30 s error | prod, dev |
 | `mysql.qps` | sparkline | Statements per second | prod, dev |
+| `mysql.history` | logstream | Statements as they finish: user@schema, duration, rows sent/examined, SQL, errors in red. Scrolls, old lines drop off | prod, dev |
 | `mysql.slow` | logstream | Slow queries: time, user@schema, rows sent/examined, SQL | prod, dev |
 | `mysql.errors` | logstream | Server error log | prod, dev |
 | `mysql.threads` | sparkline | Running threads | - |
@@ -48,6 +49,8 @@ modules:
     # host: 127.0.0.1:3306 # instead of socket, e.g. for a container
     redact_literals: true  # default: 'quoted strings' in SQL are shown as '?'
     interval: 2s
+    history_interval: 2s   # how often finished statements are fetched (default: interval)
+    history_min: 0s        # hide statements faster than this, e.g. 10ms
 ```
 
 Passwords are never shown in messages or logs.
@@ -78,3 +81,23 @@ which also works when the server runs in a container or on another host:
 
 Quoted strings in SQL are replaced by `'?'` unless `redact_literals: false`.
 Never turn on `general_log` in production for this.
+
+## Query history
+
+`mysql.history` reads `performance_schema.events_statements_history`: the last
+~10 statements each connection finished. It changes nothing on the server, but:
+
+- the consumer must be on (it is by default in MySQL 8.0). If it is off the
+  widget says so and shows the one `UPDATE performance_schema.setup_consumers`
+  that turns it on;
+- the first poll shows what finished just before stacktop looked (times are
+  approximate); afterwards each statement is shown once, at the time stacktop
+  noticed it;
+- a connection that finishes more than ~10 statements between two polls loses
+  some. On a very busy server use a shorter `history_interval` or a
+  `history_min` to keep only the slow ones;
+- stacktop's own connection names itself (`program_name=stacktop`) and is left
+  out. With a custom `dsn` that name is not set.
+
+`mysql.queries` shows what is running *now*; long statements are visible there
+while they run and in the history when they finish.

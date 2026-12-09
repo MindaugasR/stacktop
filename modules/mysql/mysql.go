@@ -36,6 +36,7 @@ const (
 	idRepl    = "mysql.replication"
 	idLocks   = "mysql.locks"
 	idSizes   = "mysql.sizes"
+	idHistory = "mysql.history"
 
 	defaultInterval = 2 * time.Second
 	minInterval     = 500 * time.Millisecond
@@ -66,8 +67,9 @@ func (*Module) Widgets() []module.WidgetSpec {
 	def := []string{"prod", "dev"}
 	return []module.WidgetSpec{
 		{ID: idStats, Title: "mysql", Type: module.Stat, Description: "Queries/s, threads, connections, slow queries, table cache", DefaultIn: def,
-			Detail: []string{idQueries, idSlow, idErrors, idLocks, idDigest}},
+			Detail: []string{idQueries, idHistory, idSlow, idErrors, idLocks, idDigest}},
 		{ID: idQueries, Title: "running queries", Type: module.Table, Description: "What the server is executing right now, longest first", DefaultIn: def},
+		{ID: idHistory, Title: "query history", Type: module.LogStream, Description: "Statements as they finish: who, how long, rows, SQL. Scrolls; old ones drop off (performance_schema)", DefaultIn: def},
 		{ID: idQPS, Title: "queries/s", Type: module.Sparkline, Description: "Statements per second over time", DefaultIn: def},
 		{ID: idThreads, Title: "running threads", Type: module.Sparkline, Description: "Threads executing a statement over time"},
 		{ID: idTraffic, Title: "network traffic", Type: module.Sparkline, Description: "Bytes received plus sent per second"},
@@ -211,6 +213,9 @@ type session struct {
 	slowAfter, errAfter string // paging cursors of those
 	lastSizes, lastRepl time.Time
 	lastTracked         time.Time
+	histSeen            map[int64]int64 // last event id reported per thread
+	histWarned          bool
+	lastHist            time.Time
 	tracked             uint64
 	cpuPrev             map[int]uint64
 	cpuAt               time.Time
@@ -252,6 +257,7 @@ func (s *session) drop() {
 	}
 	s.prev, s.vars = nil, nil
 	s.slowTable, s.errTable = false, false
+	s.histSeen = nil
 	s.slow.stop()
 	s.slow = nil
 	s.errlog.stop()
@@ -296,7 +302,11 @@ func (s *session) poll(ctx context.Context, c conn) error {
 			s.m.rt.Emit.Emit(idQueries, module.TableData{Columns: []module.Column{{Title: "QUERY"}},
 				Rows: [][]module.Cell{{{Text: describeQueryErr(err), Severity: module.SevWarn}}}})
 		default:
-			s.m.rt.Emit.Emit(idQueries, s.queryTable(ths))
+			td := s.queryTable(ths)
+			if len(td.Rows) == 0 {
+				td = module.TableData{Columns: []module.Column{{Title: "QUERY"}}, Rows: [][]module.Cell{{{Text: "nothing is running right now (finished statements are in the query history)"}}}}
+			}
+			s.m.rt.Emit.Emit(idQueries, td)
 		}
 	}
 	if s.m.visible(idDigest) && time.Since(s.lastDig) >= digestEvery {
