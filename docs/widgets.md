@@ -128,6 +128,28 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `phpfpm.queue` | sparkline | Requests waiting for a worker over time |  |
 | `phpfpm.errors` | logstream | php-fpm and PHP errors | prod, dev |
 
+## rabbitmq
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `rabbitmq.stats` | stat | Version, queues, connections, channels, consumers, ready and unacked messages, alarms | default, prod, dev, tv |
+| `rabbitmq.messages` | sparkline | Messages in all queues (ready + unacked) over time | default, prod, dev, tv |
+| `rabbitmq.ready` | sparkline | Messages ready to be delivered over time |  |
+| `rabbitmq.unacked` | sparkline | Delivered but not yet acknowledged messages over time |  |
+| `rabbitmq.publish` | sparkline | Messages published per second | default, prod, dev, tv |
+| `rabbitmq.deliver` | sparkline | Messages delivered to consumers per second |  |
+| `rabbitmq.ack` | sparkline | Messages acknowledged per second |  |
+| `rabbitmq.memory` | gauge | Memory of the node against its high watermark | dev |
+| `rabbitmq.fds` | gauge | File descriptors used by the node |  |
+| `rabbitmq.queues` | table | Queues, deepest first: state, messages, rates, consumers, memory | default, prod, dev, tv |
+| `rabbitmq.queue` | stat | One queue in detail; pick it with [ ] (zoom) |  |
+| `rabbitmq.depth` | sparkline | Messages of the queue chosen in the queue widget over time |  |
+| `rabbitmq.connections` | table | Client connections: user, state, channels, traffic | dev |
+| `rabbitmq.consumers` | table | Consumers: queue, tag, prefetch, whether they ack |  |
+| `rabbitmq.exchanges` | table | Exchanges with their message rates in and out |  |
+| `rabbitmq.nodes` | table | Cluster nodes: uptime, memory, disk, file descriptors, alarms | prod |
+| `rabbitmq.log` | logstream | The broker's log file | default, prod, dev, tv |
+
 ## redis
 
 | Widget | Type | Shows | In presets |
@@ -152,6 +174,17 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `redis.streams` | table | Streams: length, consumer groups, first and last entry |  |
 | `redis.consumers` | table | Stream consumer groups: consumers, pending entries, lag, last delivered id |  |
 | `redis.errors` | table | Error replies sent to clients by kind (since start) |  |
+
+## supervisor
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `supervisor.stats` | stat | Version, state and how many programs run, wait or failed | default, prod, dev, tv |
+| `supervisor.processes` | table | Every program: state, pid, uptime, restarts seen, last error | default, prod, dev, tv |
+| `supervisor.health` | gauge | Programs running out of all programs | dev |
+| `supervisor.problems` | table | Programs that are not running as they should (FATAL, BACKOFF, EXITED unexpectedly) | prod |
+| `supervisor.logs` | logstream | stdout and stderr of the programs, merged (modules.supervisor.log_programs narrows it) | dev |
+| `supervisor.events` | logstream | supervisord's own log: spawned, exited, gave up, ... | default, prod, dev, tv |
 
 ## system
 

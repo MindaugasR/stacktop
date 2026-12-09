@@ -40,6 +40,24 @@ func (g *gen) points(time.Time) {
 	g.spark("caddy.cpu", fmt.Sprintf("%.1f%%", cc), cc, "%")
 	cg := g.wave(140, 30, 60, 0)
 	g.spark("caddy.goroutines", fmt.Sprintf("%.0f", cg), cg, "")
+	mqTotal := g.wave(2400, 900, 48, 0.3)
+	g.spark("rabbitmq.messages", fmt.Sprintf("%.0f messages", mqTotal), mqTotal, "msgs")
+	mqReady := g.wave(2100, 800, 48, 0.5)
+	g.spark("rabbitmq.ready", fmt.Sprintf("%.0f ready", mqReady), mqReady, "msgs")
+	mqUnacked := g.wave(300, 60, 30, 0)
+	g.spark("rabbitmq.unacked", fmt.Sprintf("%.0f unacked", mqUnacked), mqUnacked, "msgs")
+	mqPub := g.wave(180, 70, 42, 0)
+	g.spark("rabbitmq.publish", fmt.Sprintf("%.1f msg/s", mqPub), mqPub, "msg/s")
+	mqDel := g.wave(165, 60, 42, 0.4)
+	g.spark("rabbitmq.deliver", fmt.Sprintf("%.1f msg/s", mqDel), mqDel, "msg/s")
+	g.spark("rabbitmq.ack", fmt.Sprintf("%.1f msg/s", mqDel-3), mqDel-3, "msg/s")
+	g.spark("rabbitmq.depth", fmt.Sprintf("emails: %.0f messages", mqTotal/2), mqTotal/2, "msgs")
+	kIn := g.wave(420, 160, 46, 0.2)
+	g.spark("kafka.in", fmt.Sprintf("%.1f msg/s", kIn), kIn, "msg/s")
+	kOut := g.wave(400, 150, 46, 0.5)
+	g.spark("kafka.out", fmt.Sprintf("%.1f msg/s", kOut), kOut, "msg/s")
+	kLag := g.wave(1800, 900, 55, 0)
+	g.spark("kafka.lagtotal", fmt.Sprintf("%.0f messages", kLag), kLag, "msgs")
 	q := g.wave(1850, 900, 45, 0.5)
 	g.spark("mysql.qps", fmt.Sprintf("%.0f queries/s", q), q, "q/s")
 	th := g.wave(4, 3, 30, 0)
@@ -141,6 +159,70 @@ func (g *gen) snapshots(now time.Time) {
 		return module.SevNone
 	}))
 	g.webSnapshots("caddy", now)
+
+	g.emit("supervisor.stats", stat("version", "4.2.5", "state", "RUNNING", "pid", "812", "running", "5", "backoff", "1", "fatal", "1", "restarts seen", "3"))
+	g.emit("supervisor.health", module.GaugeData{Label: "5 / 7 running", Value: 5, Max: 7, Severity: module.SevWarn})
+	g.emit("supervisor.processes", sev(tbl([]string{"PROGRAM", "STATE", ">PID", ">UPTIME", ">RESTARTS", "INFO"},
+		[]string{"horizon", "RUNNING", "2210", "6d4h12m0s", "", ""},
+		[]string{"queue-worker:00", "RUNNING", "2231", "3h20m5s", "1", ""},
+		[]string{"queue-worker:01", "RUNNING", "2232", "3h20m5s", "1", ""},
+		[]string{"scheduler", "RUNNING", "2240", "6d4h12m0s", "", ""},
+		[]string{"websockets", "RUNNING", "2255", "41m2s", "1", ""},
+		[]string{"mailer", "BACKOFF", "", "", "", "Exited too quickly (process log may have details)"},
+		[]string{"importer", "FATAL", "", "", "", "can't find command '/srv/app/import'"}), 1, supervisorSev))
+	g.emit("supervisor.problems", sev(tbl([]string{"PROGRAM", "STATE", ">SINCE", "WHY"},
+		[]string{"mailer", "BACKOFF", "2s ago", "Exited too quickly (process log may have details)"},
+		[]string{"importer", "FATAL", "12m0s ago", "can't find command '/srv/app/import'"}), 1, supervisorSev))
+
+	g.emit("rabbitmq.stats", stat("cluster", "rabbit@mq-01", "version", "3.13.7 (erlang 26.2.5)", "queues", "14", "connections", "38", "channels", "61", "consumers", "22", "ready", "2104", "unacked", "312"))
+	g.emit("rabbitmq.memory", module.GaugeData{Label: "412 MiB / 6.4 GiB", Value: 412, Max: 6554})
+	g.emit("rabbitmq.fds", module.GaugeData{Label: "118 / 1048576 fds", Value: 118, Max: 1048576})
+	g.emit("rabbitmq.queues", sev(tbl([]string{"QUEUE", "VHOST", "STATE", ">READY", ">UNACKED", ">IN/s", ">OUT/s", ">CONSUMERS", ">MEMORY"},
+		[]string{"emails", "/", "running", "1840", "120", "92.0", "88.4", "4", "18 MiB"},
+		[]string{"orders", "/", "running", "210", "180", "64.2", "63.9", "6", "6.1 MiB"},
+		[]string{"reports", "/", "running", "54", "12", "3.1", "3.0", "2", "1.2 MiB"},
+		[]string{"dead-letters", "/", "running", "0", "0", "", "", "0", "88 KiB"}), 2, func(s string) module.Severity {
+		if s != "running" {
+			return module.SevError
+		}
+		return module.SevNone
+	}))
+	g.emit("rabbitmq.queue", stat("queue", "emails", "vhost", "/", "state", "running", "type", "classic", "durable", "true", "node", "rabbit@mq-01", "messages", "1960",
+		"ready", "1840", "unacked", "120", "consumers", "4", "publish/s", "92.0", "deliver/s", "88.4", "ack/s", "88.1", "redeliver/s", "0.2", "memory", "18 MiB"))
+	g.emit("rabbitmq.connections", tbl([]string{"CLIENT", "USER", "VHOST", "STATE", ">CHANNELS", ">RECV/s", ">SEND/s"},
+		[]string{"app-web-1", "shop", "/", "running", "4", "42 KiB", "9 KiB"},
+		[]string{"worker-emails", "shop", "/", "running", "6", "3 KiB", "61 KiB"},
+		[]string{"10.0.0.9:51422", "admin", "/", "running", "1", "0 B", "0 B"}))
+	g.emit("rabbitmq.consumers", tbl([]string{"QUEUE", "VHOST", "TAG", "CHANNEL", ">PREFETCH", "ACK", "ACTIVE"},
+		[]string{"emails", "/", "amq.ctag-x1", "10.0.0.5:51120 -> 10.0.0.2:5672 (1)", "20", "yes", "yes"},
+		[]string{"orders", "/", "amq.ctag-x2", "10.0.0.6:44018 -> 10.0.0.2:5672 (2)", "10", "yes", "yes"}))
+	g.emit("rabbitmq.exchanges", tbl([]string{"EXCHANGE", "VHOST", "TYPE", ">IN/s", ">OUT/s"},
+		[]string{"app.events", "/", "topic", "184.0", "190.2"}, []string{"(AMQP default)", "/", "direct", "64.2", "64.2"}))
+	g.emit("rabbitmq.nodes", tbl([]string{"NODE", "STATE", ">UPTIME", ">MEMORY", ">DISK FREE", ">FDS", ">SOCKETS", ">PROCS", "ALARMS"},
+		[]string{"rabbit@mq-01", "running", "12d4h3m0s", "412 MiB / 6.4 GiB", "88 GiB", "118 / 1048576", "41 / 943626", "812 / 1048576", ""}))
+
+	g.emit("kafka.stats", stat("cluster", "5L6g3nShT-eMCtK--X86sw", "brokers", "3", "topics", "12", "partitions", "48", "under-replicated", "1", "offline", "0", "groups", "5", "total lag", "1840"))
+	g.emit("kafka.brokers", tbl([]string{">ID", "ADDRESS", "RACK", "ROLE", ">LEADS", ">HOLDS"},
+		[]string{"1", "kafka-1:9092", "a", "controller", "16", "32"}, []string{"2", "kafka-2:9092", "b", "", "16", "32"}, []string{"3", "kafka-3:9092", "c", "", "16", "32"}))
+	g.emit("kafka.topics", sev(tbl([]string{"TOPIC", ">PARTS", ">RF", ">MESSAGES", ">IN/s", ">URP"},
+		[]string{"orders", "12", "2", "18420311", "212.4", "0"}, []string{"events", "24", "2", "92311840", "168.0", "1"},
+		[]string{"emails", "3", "2", "412030", "31.2", "0"}, []string{"audit", "3", "2", "88120", "", "0"}), 5, func(s string) module.Severity {
+		if s != "0" {
+			return module.SevWarn
+		}
+		return module.SevNone
+	}))
+	g.emit("kafka.partitions", tbl([]string{">PART", ">LEADER", "REPLICAS", "IN SYNC", ">START", ">END", ">MESSAGES"},
+		[]string{"0", "1", "1,2", "1,2", "0", "1535026", "1535026"}, []string{"1", "2", "2,3", "2,3", "0", "1535290", "1535290"},
+		[]string{"2", "3", "3,1", "3", "0", "1534802", "1534802"}))
+	g.emit("kafka.problems", tbl([]string{"TOPIC", ">PART", ">LEADER", "REPLICAS", "IN SYNC", "WHY"},
+		[]string{"events", "7", "3", "3,1", "3", "under-replicated"}))
+	g.emit("kafka.groups", tbl([]string{"GROUP", "STATE", ">MEMBERS", "TOPICS", ">LAG"},
+		[]string{"billing", "Empty", "0", "orders", "1500"}, []string{"search-indexer", "Stable", "4", "events", "336"},
+		[]string{"mailer", "Stable", "2", "emails", "4"}, []string{"audit-sink", "Stable", "1", "audit", "0"}))
+	g.emit("kafka.lag", tbl([]string{"GROUP", "TOPIC", ">PART", ">COMMITTED", ">END", ">LAG"},
+		[]string{"billing", "orders", "0", "1534802", "1536302", "1500"}, []string{"search-indexer", "events", "7", "3842011", "3842290", "279"},
+		[]string{"search-indexer", "events", "9", "3841120", "3841177", "57"}, []string{"mailer", "emails", "0", "137402", "137406", "4"}))
 
 	g.emit("mysql.stats", stat("queries/s", fmt.Sprintf("%.0f", g.wave(1850, 900, 45, 0.5)), "threads", "9 (4 running)",
 		"connections", "47 / 500", "slow queries", "312", "table cache", "98% hit"))
@@ -269,6 +351,10 @@ func (g *gen) logs(t time.Time) {
 		"10.0.0.5 GET shop.example.com/products/42 200 5.0 KiB 12ms",
 		"10.0.0.9 POST api.example.com/api/orders 201 312 B 96ms",
 		"203.0.113.7 GET shop.example.com/missing 404 1.1 KiB 3ms"}))
+	line("supervisor.logs", g.pick([]string{"horizon.out", "queue-worker.out", "scheduler.out"}), module.LevelInfo, g.pick([]string{
+		"[2026-12-09 10:14:02][4812] Processing: App\\Jobs\\SendInvoice", "[2026-12-09 10:14:02][4812] Processed:  App\\Jobs\\SendInvoice", "Running scheduled command: inspire"}))
+	line("supervisor.events", "supervisord", module.LevelInfo, g.pick([]string{"success: horizon entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)", "exited: queue-worker_00 (exit status 0; expected)", "spawned: 'queue-worker_00' with pid 2231"}))
+	line("rabbitmq.log", "rabbitmq", module.LevelInfo, g.pick([]string{"accepting AMQP connection 10.0.0.5:51120 -> 10.0.0.2:5672", "connection 10.0.0.9:44018 -> 10.0.0.2:5672 (app-web-1): user 'shop' authenticated and granted access to vhost '/'", "closing AMQP connection 10.0.0.9:44018 -> 10.0.0.2:5672 (app-web-1)"}))
 	line("phpfpm.access", "www", module.LevelInfo, g.pick([]string{"GET /products/42 200 41ms 6M", "POST /api/orders 201 96ms 8M", "GET /api/cart 200 22ms 4M"}))
 	line("logs.stream", g.pick([]string{"laravel.log", "syslog", "nginx.error"}), module.LevelInfo,
 		g.pick([]string{"local.INFO: order 8123 paid", "Started Session 412 of User deploy.", "queue: processed App\\Jobs\\SendInvoice in 212ms", "cron: (www-data) CMD (php artisan schedule:run)"}))
@@ -322,4 +408,16 @@ func (g *gen) webSnapshots(prefix string, now time.Time) {
 		[]string{"10.0.0.5", "5120", "88M", "12"},
 		[]string{"203.0.113.7", "910", "21M", "44"},
 		[]string{"198.51.100.20", "402", "9M", "0"}))
+}
+
+func supervisorSev(s string) module.Severity {
+	switch s {
+	case "RUNNING":
+		return module.SevOK
+	case "BACKOFF":
+		return module.SevWarn
+	case "FATAL":
+		return module.SevError
+	}
+	return module.SevNone
 }
