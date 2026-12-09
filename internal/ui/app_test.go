@@ -650,3 +650,72 @@ func TestStackedLogKeepsRoomForTables(t *testing.T) {
 		t.Errorf("a 40-row table must not starve the log: %v", h)
 	}
 }
+
+func tableOf(vals ...string) module.TableData {
+	td := module.TableData{Columns: []module.Column{{Title: "A"}, {Title: "B", Align: module.AlignRight}}}
+	for _, v := range vals {
+		td.Rows = append(td.Rows, []module.Cell{{Text: "x"}, {Text: v}})
+	}
+	return td
+}
+
+func TestPanelWidthsDoNotJitterWhenValuesChange(t *testing.T) {
+	f := newFixture(t)
+	f.resize(200, 40)
+	em := f.bus.Emitter("system")
+	ids := []string{"system.cpu.info", "system.cpu.cores", "system.network.conns"}
+	widths := func() []int {
+		w, ok := f.m.detailWidths(ids, 200)
+		if !ok {
+			t.Fatal("should fit side by side")
+		}
+		return w
+	}
+	em.Emit("system.cpu.cores", tableOf("1.0M/s", "20B"))
+	f.bus.Sync()
+	first := widths()
+	em.Emit("system.cpu.cores", tableOf("9B")) // the long value is gone
+	f.bus.Sync()
+	if got := widths(); !slices.Equal(got, first) {
+		t.Errorf("widths changed when a value got shorter: %v -> %v", first, got)
+	}
+	em.Emit("system.cpu.cores", tableOf("123.4M/s", "20B", "3B")) // a longer one: may grow, never shrink
+	f.bus.Sync()
+	grown := widths()
+	if grown[1] < first[1] {
+		t.Errorf("shrank: %v -> %v", first, grown)
+	}
+	// leaving the view forgets the widths, so a table that got huge once is not stuck wide forever
+	f.m.sticky.reset()
+	em.Emit("system.cpu.cores", tableOf("9B"))
+	f.bus.Sync()
+	if got := widths(); got[1] >= grown[1] && grown[1] > first[1] {
+		t.Errorf("reset did not forget: %v vs %v", got, grown)
+	}
+}
+
+func TestTableColumnsDoNotJitter(t *testing.T) {
+	f := newFixture(t)
+	f.resize(120, 30)
+	em := f.bus.Emitter("system")
+	row := func(td module.TableData) string {
+		em.Emit("system.cpu.cores", td)
+		f.bus.Sync()
+		snap, _ := f.bus.Widget("system.cpu.cores", 0)
+		return renderTableFloor(plain, snap.Table, 40, 4, f.m.stickyCols("system.cpu.cores", snap.Table))[1]
+	}
+	a := row(tableOf("123456"))
+	b := row(tableOf("7"))
+	if len(a) != len(b) || strings.Index(a, "x") != strings.Index(b, "x") {
+		t.Errorf("columns moved: %q vs %q", a, b)
+	}
+	if !strings.HasSuffix(strings.TrimRight(b, " "), "      7") {
+		t.Errorf("right-aligned column lost its width: %q", b)
+	}
+}
+
+func TestSparklineKeepsEnoughHistoryForWideTerminals(t *testing.T) {
+	if core.DefaultSparkCap < 400 {
+		t.Errorf("a wide terminal would show a half-empty graph: cap = %d", core.DefaultSparkCap)
+	}
+}

@@ -13,7 +13,7 @@ import (
 // Default ring sizes (SPEC §3.6).
 const (
 	DefaultLogCap   = 500
-	DefaultSparkCap = 120
+	DefaultSparkCap = 600 // 10 minutes at one point a second; wide terminals draw one column per point
 	defaultQueue    = 1024
 )
 

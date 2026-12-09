@@ -53,7 +53,7 @@ A single command that turns any Linux server into a live, beautiful terminal das
 3. **Only visible widgets collect.** If no widget of a module is on the current page, the module is stopped.
 4. **Per-metric intervals.** CPU 1 s, network 1 s, memory 2 s, disk usage 10 s, processes 3 s, Docker 5 s, systemd 15 s. All overridable.
 5. **Render throttling.** Data updates are coalesced; the UI redraws at most 4 fps by default (`ui.max_fps`), and only when something changed.
-6. **Bounded memory.** Every buffer is a fixed-size ring (e.g. last 500 log lines, last 120 points per sparkline).
+6. **Bounded memory.** Every buffer is a fixed-size ring (e.g. last 500 log lines, last 600 points per sparkline: ten minutes at one point a second, enough for a wide terminal to draw one column per point).
 7. **Back-pressure, never block.** A slow module drops updates instead of stalling the UI.
 
 ---

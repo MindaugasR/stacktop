@@ -225,7 +225,7 @@ func TestTopConnSamplerRanksByRate(t *testing.T) {
 	if f.rec.count(idNetTop) != 0 {
 		t.Fatal("rates need a baseline")
 	}
-	f.tick() // 1 s
+	f.tick()                          // 1 s
 	f.bytes[0].BytesRecv += 2_000_000 // the web client downloads...
 	f.bytes[0].BytesSent += 1000
 	f.bytes[1].BytesSent += 50_000
