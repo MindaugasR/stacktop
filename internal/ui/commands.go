@@ -61,6 +61,8 @@ func (m *Model) runCommand(line string) bool {
 		}
 	case "preset":
 		m.cmdPreset(args)
+	case "logs":
+		m.cmdLogs(strings.Join(args, " "))
 	case "interval":
 		if len(args) != 2 || a.SetInterval == nil {
 			m.notice("usage: :interval <module|cpu|memory|disk|network|processes> <duration, e.g. 5s>", true)
@@ -114,6 +116,27 @@ func (m *Model) cmdPreset(args []string) {
 	}
 	m.requestVisible()
 	m.notice("preset "+args[0], false)
+}
+
+// cmdLogs opens the merged log screen, narrowed to the lines whose source or
+// text contains what was typed (`:logs nginx`, `:logs re:error|fatal`).
+func (m *Model) cmdLogs(what string) {
+	const id = "logs.stream"
+	if m.o.Registry == nil {
+		m.notice("logs unavailable", true)
+		return
+	}
+	if _, ok := m.o.Registry.Widget(id); !ok {
+		m.notice("no log widget is available", true)
+		return
+	}
+	m.openZoomOf(id)
+	m.setFilter(id, what)
+	if m.paused {
+		m.freeze()
+	}
+	m.sticky.reset()
+	m.requestVisible()
 }
 
 // cmdModule opens everything one module offers: its zoom view when the layout
@@ -173,6 +196,7 @@ func (m *Model) commandHelp() []string {
 		"  :<module>                   open all widgets of a module (:mysql, :docker, …)",
 		"  :modules                    list modules and their state",
 		"  :preset <name>              switch layout" + presets,
+		"  :logs [text|re:regex]       the merged logs, narrowed to a source or text (:logs nginx)",
 		"  :theme dark|light|tv|plain  switch colours",
 		"  :interval <what> <dur>      collect more or less often until you quit, e.g. :interval mysql 5s",
 		"                              what = a module, or cpu / memory / disk / network / processes",

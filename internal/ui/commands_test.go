@@ -125,3 +125,19 @@ func TestNoticeExpires(t *testing.T) {
 		t.Error("notice expires")
 	}
 }
+
+func TestCommandLogsOpensFilteredStream(t *testing.T) {
+	f := newFixture(t)
+	f.resize(140, 40)
+	f.command("logs Session")
+	if f.m.key != "logs.stream" {
+		t.Fatalf("the log screen should be open, key=%q", f.m.key)
+	}
+	if got := f.m.filters["logs.stream"].raw; got != "Session" {
+		t.Errorf("filter = %q", got)
+	}
+	f.press("esc")
+	if len(f.m.parents) != 0 {
+		t.Error("esc returns")
+	}
+}

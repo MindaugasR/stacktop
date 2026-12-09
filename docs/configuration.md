@@ -159,6 +159,7 @@ Commands (`:help` lists them):
 | Command | Does |
 |---|---|
 | `:<module>` | opens all widgets of a module (`:mysql`, `:docker`, …), or your `zoom:` screens for it |
+| `:logs [text\|re:regex]` | the merged logs on a screen of their own, narrowed to a source or text, e.g. `:logs nginx` |
 | `:modules` | lists modules and their state |
 | `:preset <name>` | switches layout |
 | `:theme dark\|light\|tv\|plain` | switches colours |
