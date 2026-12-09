@@ -88,3 +88,44 @@ func TestEmptyPagesDisappearAndFallback(t *testing.T) {
 		t.Errorf("nothing detected -> no pages, got %+v", l.Pages)
 	}
 }
+
+func TestZoomViewsResolve(t *testing.T) {
+	cfg := cfgOf(true, []string{"system.cpu"})
+	cfg.Zoom = map[string]config.ZoomView{
+		"nginx.requests": {Pages: []config.Page{{Name: "now", Rows: []config.Row{{Widgets: []string{"nginx.requests", "system.cpu:2", "nope.nothing"}}}}}},
+		"system":         {Rows: []config.Row{{Widgets: []string{"system.memory"}}}},
+		"ghost.widget":   {Rows: []config.Row{{Widgets: []string{"system.cpu"}}}},
+		"empty.row":      {Rows: []config.Row{{Widgets: []string{"nope.nothing"}}}},
+	}
+	l := Build(cfg, newReg(), func(string) bool { return false }) // nothing detected: the user's views stay
+	if got := l.Zoom["nginx.requests"]; len(got) != 1 || len(got[0].Rows[0].Cells) != 2 || got[0].Rows[0].Cells[1].Weight != 2 {
+		t.Errorf("%+v", got)
+	}
+	if got := l.Zoom["system"]; len(got) != 1 || got[0].Name != "system" {
+		t.Errorf("a module key, rows only: %+v", got)
+	}
+	if _, ok := l.Zoom["ghost.widget"]; ok {
+		t.Error("a key that names no widget or module is dropped")
+	}
+	if _, ok := l.Zoom["empty.row"]; ok {
+		t.Error("a view with nothing left is dropped")
+	}
+	warn := strings.Join(l.Warnings, "\n")
+	for _, w := range []string{`zoom "ghost.widget": no such widget or module`, `zoom "empty.row"`, `unknown widget "nope.nothing"`} {
+		if !strings.Contains(warn, w) {
+			t.Errorf("missing warning %q in:\n%s", w, warn)
+		}
+	}
+
+	// widget beats module
+	l.Zoom["system.cpu"] = l.Zoom["nginx.requests"]
+	if key, _, ok := l.ZoomFor("system.cpu", "system"); !ok || key != "system.cpu" {
+		t.Errorf("the widget's own view wins: %q", key)
+	}
+	if key, _, ok := l.ZoomFor("system.disk", "system"); !ok || key != "system" {
+		t.Errorf("the module's view covers the rest: %q", key)
+	}
+	if _, _, ok := l.ZoomFor("nginx.status", "nginx"); ok {
+		t.Error("no view, no ok")
+	}
+}

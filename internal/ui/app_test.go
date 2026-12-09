@@ -719,3 +719,133 @@ func TestSparklineKeepsEnoughHistoryForWideTerminals(t *testing.T) {
 		t.Errorf("a wide terminal would show a half-empty graph: cap = %d", core.DefaultSparkCap)
 	}
 }
+
+// ---- zoom views written by the user ----
+
+func zoomPages(names map[string][]string) []layout.Page {
+	var out []layout.Page
+	for name, ids := range names {
+		var row layout.Row
+		for _, id := range ids {
+			row.Cells = append(row.Cells, layout.Cell{WidgetID: id, Weight: 1})
+		}
+		out = append(out, layout.Page{Name: name, Rows: []layout.Row{row}})
+	}
+	return out
+}
+
+func focusOn(t *testing.T, f *fixture, id string) {
+	t.Helper()
+	for i := 0; i < 20; i++ {
+		ids := f.m.pageIDs()
+		if f.m.focus < len(ids) && ids[f.m.focus] == id {
+			return
+		}
+		f.press("tab")
+	}
+	t.Fatalf("cannot focus %s", id)
+}
+
+func TestZoomViewOpensWithBreadcrumbAndNestsWithoutLimit(t *testing.T) {
+	f := newFixture(t)
+	f.m.o.Layout.Zoom = map[string][]layout.Page{
+		"nginx.requests": zoomPages(map[string][]string{"now": {"nginx.requests", "nginx.status", "nginx.traffic"}}),
+		"nginx.traffic":  zoomPages(map[string][]string{"graph": {"nginx.traffic", "logs.stream"}}),
+	}
+	f.resize(120, 30)
+	focusOn(t, f, "nginx.requests")
+	top := f.m.pageIDs()
+	topFocus := f.m.focus
+
+	f.press("enter")
+	if len(f.m.parents) != 1 || f.m.zoom {
+		t.Fatalf("a configured view opens instead of the default zoom: parents=%d zoom=%v", len(f.m.parents), f.m.zoom)
+	}
+	head := strings.Split(f.m.Content(), "\n")[0]
+	if !strings.HasPrefix(head, "stacktop › nginx.requests") {
+		t.Errorf("breadcrumb: %q", head)
+	}
+	if got := f.m.pageIDs(); len(got) != 3 || got[1] != "nginx.status" {
+		t.Errorf("the view's widgets: %v", got)
+	}
+	if v := f.m.visibleIDs(); slices.Contains(v, "system.cpu") || !slices.Contains(v, "nginx.status") {
+		t.Errorf("only the view's widgets are collected: %v", v)
+	}
+	if !strings.Contains(f.m.Content(), "esc back") {
+		t.Error("the footer offers esc")
+	}
+
+	// enter on the widget the view is about expands it as usual
+	f.press("enter")
+	if !f.m.zoom || len(f.m.parents) != 1 {
+		t.Errorf("enter on the view's own widget zooms it: zoom=%v parents=%d", f.m.zoom, len(f.m.parents))
+	}
+	f.press("esc")
+	if f.m.zoom || len(f.m.parents) != 1 {
+		t.Error("esc first leaves that zoom")
+	}
+
+	// another widget with its own view: nest deeper
+	focusOn(t, f, "nginx.traffic")
+	f.press("enter")
+	if len(f.m.parents) != 2 {
+		t.Fatalf("depth %d", len(f.m.parents))
+	}
+	head = strings.Split(f.m.Content(), "\n")[0]
+	if !strings.HasPrefix(head, "stacktop › nginx.requests › nginx.traffic") {
+		t.Errorf("deeper breadcrumb: %q", head)
+	}
+
+	f.press("esc")
+	f.press("esc")
+	if len(f.m.parents) != 0 || f.m.sub != nil {
+		t.Fatal("two escapes lead back to the dashboard")
+	}
+	if strings.Contains(strings.Split(f.m.Content(), "\n")[0], "›") {
+		t.Error("no breadcrumb at the top")
+	}
+	if f.m.focus != topFocus || !slices.Equal(f.m.pageIDs(), top) {
+		t.Errorf("the dashboard is as we left it: focus %d want %d", f.m.focus, topFocus)
+	}
+}
+
+func TestZoomViewByModuleAndPagesOfItsOwn(t *testing.T) {
+	f := newFixture(t)
+	f.m.o.Layout.Zoom = map[string][]layout.Page{
+		"system": zoomPages(map[string][]string{"load": {"system.cpu", "system.memory"}}),
+	}
+	f.m.o.Layout.Zoom["system"] = append(f.m.o.Layout.Zoom["system"], layout.Page{Name: "disks", Rows: []layout.Row{{Cells: []layout.Cell{{WidgetID: "system.disk", Weight: 1}}}}})
+	f.resize(120, 30)
+	focusOn(t, f, "system.memory")
+	f.press("enter")
+	if f.m.key != "system" || len(f.m.parents) != 1 {
+		t.Fatalf("a module key covers its widgets: key=%q", f.m.key)
+	}
+	if !strings.Contains(strings.Split(f.m.Content(), "\n")[0], "› system › load") {
+		t.Errorf("the page name is in the breadcrumb: %q", strings.Split(f.m.Content(), "\n")[0])
+	}
+	f.press("2")
+	if !strings.Contains(strings.Split(f.m.Content(), "\n")[0], "› system › disks") || f.m.pageIDs()[0] != "system.disk" {
+		t.Errorf("1-9 switch the view's own pages: %q", strings.Split(f.m.Content(), "\n")[0])
+	}
+	// inside a module view, enter on a widget of the same module zooms it
+	f.press("enter")
+	if !f.m.zoom || len(f.m.parents) != 1 {
+		t.Error("no endless self-nesting")
+	}
+	f.press("esc")
+	f.press("esc")
+	if len(f.m.parents) != 0 || f.m.page != 0 {
+		t.Errorf("back at the dashboard: parents=%d page=%d", len(f.m.parents), f.m.page)
+	}
+}
+
+func TestWidgetWithoutZoomViewKeepsDefaultZoom(t *testing.T) {
+	f := newFixture(t)
+	f.m.o.Layout.Zoom = map[string][]layout.Page{"nginx.requests": zoomPages(map[string][]string{"x": {"nginx.requests"}})}
+	f.resize(120, 30)
+	f.press("enter") // system.cpu has none
+	if !f.m.zoom || len(f.m.parents) != 0 {
+		t.Errorf("zoom=%v parents=%d", f.m.zoom, len(f.m.parents))
+	}
+}

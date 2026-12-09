@@ -40,7 +40,8 @@ func (p Page) WidgetIDs() []string {
 // no module offers any widget.
 type Layout struct {
 	Pages    []Page
-	Warnings []string // problems in user-written layouts, e.g. unknown widget ids
+	Zoom     map[string][]Page // screens opened by enter, by widget id or module name
+	Warnings []string          // problems in user-written layouts, e.g. unknown widget ids
 }
 
 // Registry is the part of core.Registry the engine needs.
@@ -60,32 +61,7 @@ type Registry interface {
 func Build(cfg config.Config, reg Registry, detected func(module string) bool) Layout {
 	var l Layout
 	for _, p := range cfg.Pages {
-		page := Page{Name: p.Name}
-		for _, r := range p.Rows {
-			var row Row
-			for _, ref := range r.Widgets {
-				id, weight, err := config.ParseWidgetRef(ref)
-				if err != nil {
-					l.Warnings = append(l.Warnings, err.Error())
-					continue
-				}
-				info, ok := reg.Widget(id)
-				if !ok {
-					if cfg.PagesFromUser {
-						l.Warnings = append(l.Warnings, fmt.Sprintf("page %q: unknown widget %q", p.Name, id))
-					}
-					continue
-				}
-				if !cfg.PagesFromUser && !detected(info.Module) {
-					continue
-				}
-				row.Cells = append(row.Cells, Cell{WidgetID: id, Weight: weight})
-			}
-			if len(row.Cells) > 0 {
-				page.Rows = append(page.Rows, row)
-			}
-		}
-		if len(page.Rows) > 0 {
+		if page, ok := buildPage(p, reg, cfg.PagesFromUser, detected, &l.Warnings); ok {
 			l.Pages = append(l.Pages, page)
 		}
 	}
@@ -94,7 +70,85 @@ func Build(cfg config.Config, reg Registry, detected func(module string) bool) L
 			l.Pages = append(l.Pages, p)
 		}
 	}
+	l.Zoom = buildZoom(cfg, reg, detected, &l.Warnings)
 	return l
+}
+
+// buildPage resolves one page; false when nothing is left on it.
+func buildPage(p config.Page, reg Registry, fromUser bool, detected func(string) bool, warnings *[]string) (Page, bool) {
+	page := Page{Name: p.Name}
+	for _, r := range p.Rows {
+		var row Row
+		for _, ref := range r.Widgets {
+			id, weight, err := config.ParseWidgetRef(ref)
+			if err != nil {
+				*warnings = append(*warnings, err.Error())
+				continue
+			}
+			info, ok := reg.Widget(id)
+			if !ok {
+				if fromUser {
+					*warnings = append(*warnings, fmt.Sprintf("page %q: unknown widget %q", p.Name, id))
+				}
+				continue
+			}
+			if !fromUser && !detected(info.Module) {
+				continue
+			}
+			row.Cells = append(row.Cells, Cell{WidgetID: id, Weight: weight})
+		}
+		if len(row.Cells) > 0 {
+			page.Rows = append(page.Rows, row)
+		}
+	}
+	return page, len(page.Rows) > 0
+}
+
+// buildZoom resolves the zoom screens. They are always the user's own, so
+// widgets of modules that were not detected stay (they will say they are
+// waiting). A key that names neither a widget nor a module is dropped with a
+// warning.
+func buildZoom(cfg config.Config, reg Registry, detected func(string) bool, warnings *[]string) map[string][]Page {
+	if len(cfg.Zoom) == 0 {
+		return nil
+	}
+	modules := map[string]bool{}
+	for _, id := range reg.WidgetIDs() {
+		if info, ok := reg.Widget(id); ok {
+			modules[info.Module] = true
+		}
+	}
+	out := map[string][]Page{}
+	for key, z := range cfg.Zoom {
+		if _, isWidget := reg.Widget(key); !isWidget && !modules[key] {
+			*warnings = append(*warnings, fmt.Sprintf("zoom %q: no such widget or module", key))
+			continue
+		}
+		var pages []Page
+		for _, p := range z.ResolvedPages(key) {
+			if page, ok := buildPage(p, reg, true, detected, warnings); ok {
+				pages = append(pages, page)
+			}
+		}
+		if len(pages) == 0 {
+			*warnings = append(*warnings, fmt.Sprintf("zoom %q: nothing left to show", key))
+			continue
+		}
+		out[key] = pages
+	}
+	return out
+}
+
+// ZoomFor finds the screen enter opens for a widget: one written for the
+// widget itself wins over one written for its module.
+func (l Layout) ZoomFor(widgetID, moduleName string) (key string, pages []Page, ok bool) {
+	if p, found := l.Zoom[widgetID]; found {
+		return widgetID, p, true
+	}
+	if p, found := l.Zoom[moduleName]; found {
+		return moduleName, p, true
+	}
+	return "", nil, false
 }
 
 // fallback builds one page with a row per detected module from the widgets

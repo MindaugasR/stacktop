@@ -206,6 +206,7 @@ Modules stay declarative: they say *what* can be shown and controlled, the core 
 
   Keys the core uses (`q p ? / : e ctrl+c`, `1`–`9`, `tab`, `enter`, `esc`) are rejected when the registry is built, as are duplicates, unknown detail ids and wrong key counts.
 - **Back channel.** A key press becomes a `ControlEvent` delivered to the module's `Control` method, serialized per module and dropped (never blocking the UI) if the module is not running or too slow. The module applies the change and re-publishes the state with `Emitter.Control`; the bar shows what the module published. If old data no longer applies (the interface changed), the module calls `Emitter.Clear` and re-emits what it keeps itself.
+- **Zoom views written by the user.** `enter` normally zooms the widget and its `Detail` panels. A `zoom:` block (§7) replaces that with a screen of the user's own: rows of any widgets, optionally several pages (`1`–`9`). Its key is a widget id or a module name (the widget's own entry wins). The header shows where you are (`stacktop › mysql.queries › slow`), `esc` goes back one level, and views nest without limit: `enter` inside a view opens that widget's view if it has one. Inside the view opened for key K, `enter` on a widget that resolves to K again expands the widget instead (no endless self-nesting). Only the widgets of the screen in view are collected.
 - **Not covered yet.** Free text input (`/` filter, §6.3) and per-module settings screens. A custom widget type for things the five standard types cannot express may be added later; it would still be drawn by the core.
 
 ---
@@ -280,6 +281,20 @@ pages:
     rows:
       - widgets: [docker.containers]
 
+zoom:                     # what `enter` opens; key = widget id or module name
+  mysql.queries:
+    pages:
+      - name: now
+        rows:
+          - widgets: [mysql.queries]
+          - widgets: [mysql.history, mysql.locks]
+      - name: slow
+        rows:
+          - widgets: [mysql.slow, mysql.errors]
+  docker:                 # all docker widgets without an entry of their own
+    rows:                 # a single screen: rows instead of pages
+      - widgets: [docker.containers, docker.logs]
+
 modules:
   nginx:
     access_log: auto          # auto = from nginx.conf
@@ -302,7 +317,7 @@ modules:
       interval: 10s
 ```
 
-Presets live in `presets/*.yaml` and use the same schema. A user layout saved with `e` → `s` writes only the `pages` section to the user config.
+Presets live in `presets/*.yaml` and use the same schema. A user layout saved with `e` → `s` writes only the `pages` section to the user config. `zoom` views merge key by key across config layers.
 
 ---
 
