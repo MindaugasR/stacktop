@@ -45,6 +45,7 @@ Commands:
 Options:
   --config <file>    config file (highest-precedence file)
   --preset <name>    layout preset: %v
+  --tv               wall-screen mode: pages rotate, no footer, high contrast
   --version, --help  same as the commands of that name
 `
 
@@ -59,6 +60,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var (
 		cfgPath     = fs.String("config", "", "")
 		preset      = fs.String("preset", "", "")
+		tv          = fs.Bool("tv", false, "")
 		showVersion = fs.Bool("version", false, "")
 		showHelp    = fs.Bool("help", false, "")
 	)
@@ -85,13 +87,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch cmd {
 	case "":
-		if err := runApp(*cfgPath, *preset, false); err != nil {
+		if err := runApp(*cfgPath, *preset, *tv, false); err != nil {
 			fmt.Fprintf(stderr, "stacktop: %v\n", err)
 			return 1
 		}
 		return 0
 	case "demo":
-		if err := runApp(*cfgPath, *preset, true); err != nil {
+		if err := runApp(*cfgPath, *preset, *tv, true); err != nil {
 			fmt.Fprintf(stderr, "stacktop: %v\n", err)
 			return 1
 		}
@@ -110,12 +112,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-func runApp(cfgPath, preset string, demoMode bool) error {
+func runApp(cfgPath, preset string, tv, demoMode bool) error {
 	lo := config.LoadOptions{
 		SystemPath:   config.SystemPath,
 		UserPath:     config.UserPath(),
 		ExplicitPath: cfgPath,
-		Flags:        config.Overrides{Preset: preset},
+		Flags:        config.Overrides{Preset: preset, TV: tv},
 	}
 	if demoMode { // the same on every machine: no user files, richest preset
 		lo.SystemPath, lo.UserPath = "", ""
@@ -128,6 +130,9 @@ func runApp(cfgPath, preset string, demoMode bool) error {
 		return err
 	}
 	cfg := loaded.Config
+	if cfg.TV.Enabled && cfg.Theme == config.DefaultTheme {
+		cfg.Theme = "tv" // high contrast, unless a theme was chosen on purpose
+	}
 
 	reg, err := core.DefaultRegistry()
 	if demoMode {
@@ -177,6 +182,8 @@ func runApp(cfgPath, preset string, demoMode bool) error {
 		Registry: reg,
 		Layout:   lay,
 		Theme:    cfg.Theme,
+		TV:       cfg.TV.Enabled,
+		Rotate:   cfg.TV.Rotate,
 		MaxFPS:   cfg.UI.MaxFPS,
 		Modules:  moduleOrder(reg),
 		Header:   header,

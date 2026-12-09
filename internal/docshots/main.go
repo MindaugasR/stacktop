@@ -44,6 +44,12 @@ var shots = []shot{
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "widgets" {
+		if err := writeWidgets("docs/widgets.md"); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	out := "docs/img"
 	if len(os.Args) > 1 {
 		out = os.Args[1]

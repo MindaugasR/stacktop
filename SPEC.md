@@ -254,7 +254,7 @@ Implemented in v0.2: `:<module>` (the layout's `zoom:` screens for that module i
 - Below 100 columns: panels stack vertically, low-priority widgets (network, traffic) collapse to one-line summaries.
 - Below 60 columns: single column, header shortened.
 
-### 6.6 TV mode (`stacktop --tv` or `preset: tv`)
+### 6.6 TV mode (`stacktop --tv` or `tv.enabled: true`)
 No footer, no focus highlight, higher contrast, larger spacing, pages auto-rotate (`tv.rotate: 20s`). Keyboard still works but nothing requires it.
 
 ---
