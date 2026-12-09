@@ -455,7 +455,7 @@ func TestSlowEntryAssembly(t *testing.T) {
 	var e slowEntry
 	var got []module.LogLine
 	for _, l := range strings.Split(string(fixture(t, "slow.log")), "\n") {
-		if line, ok := e.feed(l, "www"); ok {
+		if line, ok := e.feed(l); ok {
 			got = append(got, line)
 		}
 	}
@@ -473,7 +473,7 @@ func TestSlowEntryAssembly(t *testing.T) {
 	}
 	// the tail of a log starts mid-record: lines before the first header are ignored
 	var e2 slowEntry
-	if _, ok := e2.feed("[0x00007f] foo() /x.php:1", "www"); ok {
+	if _, ok := e2.feed("[0x00007f] foo() /x.php:1"); ok {
 		t.Error("an orphan frame is not an entry")
 	}
 }

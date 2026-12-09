@@ -62,7 +62,7 @@ func (s *state) followSlow(ctx context.Context, p pool) {
 				if !ok {
 					return
 				}
-				if line, done := e.feed(l.Text, p.Name); done {
+				if line, done := e.feed(l.Text); done {
 					s.m.rt.Emit.Emit(idSlow, line)
 				}
 				idle.Reset(slowIdle)
@@ -102,7 +102,7 @@ type slowEntry struct {
 }
 
 // feed consumes a line and returns a finished entry when one completes.
-func (e *slowEntry) feed(line, fallbackPool string) (module.LogLine, bool) {
+func (e *slowEntry) feed(line string) (module.LogLine, bool) {
 	line = strings.TrimRight(line, "\r")
 	if m := slowHeadRe.FindStringSubmatch(line); m != nil {
 		out, done := e.finish()

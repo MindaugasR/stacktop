@@ -137,7 +137,7 @@ func runApp(cfgPath, preset string, demoMode bool) error {
 		return err
 	}
 	svc := services.New(services.Options{})
-	defer svc.Close()
+	defer func() { _ = svc.Close() }()
 
 	// Detect what runs on this server, in parallel and within a short budget.
 	var results []core.DetectResult

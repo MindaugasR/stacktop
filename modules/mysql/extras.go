@@ -105,7 +105,7 @@ func replicationItems(m map[string]string, err error) []module.KV {
 	io, sqlT := pick("Replica_IO_Running", "Slave_IO_Running"), pick("Replica_SQL_Running", "Slave_SQL_Running")
 	running := func(v string) module.Severity { return sevIf(!strings.EqualFold(v, "Yes"), module.SevError) }
 	lag := pick("Seconds_Behind_Source", "Seconds_Behind_Master")
-	lagSev := module.SevNone
+	var lagSev module.Severity
 	if n, err := strconv.Atoi(lag); err != nil {
 		lag, lagSev = "unknown (replication is not running)", module.SevError
 	} else {
@@ -201,7 +201,7 @@ func (s *session) pollHistory(ctx context.Context) {
 	if first {
 		s.histSeen = map[int64]int64{}
 	}
-	min := s.m.rt.Config.Duration("history_min", 0)
+	minTime := s.m.rt.Config.Duration("history_min", 0)
 	redactSQL := s.m.rt.Config.Bool("redact_literals", true)
 	now := time.Now()
 	var fresh []histRow
@@ -210,7 +210,7 @@ func (s *session) pollHistory(ctx context.Context) {
 			continue
 		}
 		s.histSeen[r.Thread] = r.Event
-		if time.Duration(r.Ps/1000) >= min {
+		if time.Duration(r.Ps/1000) >= minTime {
 			fresh = append(fresh, r)
 		}
 	}

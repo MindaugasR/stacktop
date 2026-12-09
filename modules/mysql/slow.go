@@ -103,7 +103,7 @@ func (e *slowEntry) finish() (module.LogLine, bool) {
 
 func parseFloat(s string) float64 {
 	var f float64
-	fmt.Sscanf(s, "%g", &f)
+	_, _ = fmt.Sscanf(s, "%g", &f)
 	return f
 }
 
