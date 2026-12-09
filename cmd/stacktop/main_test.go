@@ -114,3 +114,25 @@ func TestUnknownCommand(t *testing.T) {
 		t.Errorf("code %d: %s", code, errb.String())
 	}
 }
+
+func TestCommandsAndOptions(t *testing.T) {
+	for _, args := range [][]string{{"help"}, {"--help"}, {"-help"}, {"version"}, {"--version"}} {
+		var out, errb bytes.Buffer
+		if code := run(args, &out, &errb); code != 0 || out.Len() == 0 {
+			t.Errorf("%v: code %d out=%q err=%q", args, code, out.String(), errb.String())
+		}
+	}
+	var out, errb bytes.Buffer
+	run([]string{"help"}, &out, &errb)
+	if !strings.Contains(out.String(), "doctor") || !strings.Contains(out.String(), "--preset") {
+		t.Errorf("help lists commands and options: %s", out.String())
+	}
+	out.Reset()
+	if code := run([]string{"doctor", "--preset", "prod"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "preset prod") {
+		t.Errorf("options after a command: code %d\n%s", code, out.String())
+	}
+	errb.Reset()
+	if code := run([]string{"doctor", "extra"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "unexpected argument") {
+		t.Errorf("stray word: code %d %s", code, errb.String())
+	}
+}

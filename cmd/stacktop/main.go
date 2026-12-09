@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/stacktop/stacktop/internal/config"
 	"github.com/stacktop/stacktop/internal/core"
@@ -27,42 +28,78 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
+// usage is the text of `stacktop help`: commands are bare words, options use --.
+const usage = `stacktop - live terminal dashboard for Linux servers
+
+Usage:
+  stacktop [command] [--option value]
+
+Commands:
+  (none)    start the dashboard
+  doctor    print what was detected, which config loaded and which files are readable
+  version   print the version
+  help      this text
+
+Options:
+  --config <file>    config file (highest-precedence file)
+  --preset <name>    layout preset: %v
+  --version, --help  same as the commands of that name
+`
+
 func run(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("stacktop", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	var (
-		cfgPath     = fs.String("config", "", "path to a config file (highest-precedence file)")
-		preset      = fs.String("preset", "", fmt.Sprintf("layout preset: %v", presets.Names()))
-		showVersion = fs.Bool("version", false, "print the version and exit")
-	)
-	fs.Usage = func() {
-		fmt.Fprintf(stderr, "stacktop - live terminal dashboard for Linux servers\n\nUsage: stacktop [flags] [doctor]\n\n  doctor   print what was detected, config and permissions, then exit\n\nFlags:\n")
-		fs.PrintDefaults()
+	// The command, if any, is the first word; everything after it is options.
+	cmd := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd, args = args[0], args[1:]
 	}
+	fs := flag.NewFlagSet("stacktop", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var (
+		cfgPath     = fs.String("config", "", "")
+		preset      = fs.String("preset", "", "")
+		showVersion = fs.Bool("version", false, "")
+		showHelp    = fs.Bool("help", false, "")
+	)
+	help := func(w io.Writer) { fmt.Fprintf(w, usage, presets.Names()) }
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
+			help(stdout)
 			return 0
 		}
+		fmt.Fprintf(stderr, "stacktop: %v\n\n", err)
+		help(stderr)
 		return 2
 	}
 	if *showVersion {
-		fmt.Fprintf(stdout, "stacktop %s\n", version)
-		return 0
+		cmd = "version"
+	}
+	if *showHelp {
+		cmd = "help"
 	}
 	if fs.NArg() > 0 {
-		switch fs.Arg(0) {
-		case "doctor":
-			return doctor(stdout, *cfgPath, *preset)
-		default:
-			fmt.Fprintf(stderr, "stacktop: unknown command %q (commands: doctor)\n", fs.Arg(0))
-			return 2
+		fmt.Fprintf(stderr, "stacktop: unexpected argument %q (options start with --)\n\n", fs.Arg(0))
+		help(stderr)
+		return 2
+	}
+	switch cmd {
+	case "":
+		if err := runApp(*cfgPath, *preset); err != nil {
+			fmt.Fprintf(stderr, "stacktop: %v\n", err)
+			return 1
 		}
+		return 0
+	case "doctor":
+		return doctor(stdout, *cfgPath, *preset)
+	case "version":
+		fmt.Fprintf(stdout, "stacktop %s\n", version)
+		return 0
+	case "help":
+		help(stdout)
+		return 0
 	}
-	if err := runApp(*cfgPath, *preset); err != nil {
-		fmt.Fprintf(stderr, "stacktop: %v\n", err)
-		return 1
-	}
-	return 0
+	fmt.Fprintf(stderr, "stacktop: unknown command %q\n\n", cmd)
+	help(stderr)
+	return 2
 }
 
 func runApp(cfgPath, preset string) error {
