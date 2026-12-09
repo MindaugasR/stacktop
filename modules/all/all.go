@@ -2,6 +2,7 @@
 package all
 
 import (
+	_ "github.com/MindaugasR/stacktop/modules/apache"
 	_ "github.com/MindaugasR/stacktop/modules/docker"
 	_ "github.com/MindaugasR/stacktop/modules/logs"
 	_ "github.com/MindaugasR/stacktop/modules/mysql"

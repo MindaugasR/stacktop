@@ -18,6 +18,15 @@ func (g *gen) points(time.Time) {
 	g.spark("system.network", fmt.Sprintf("↓%s/s ↑%s/s", module.FormatBytes(rx), module.FormatBytes(tx)), rx+tx, "B/s")
 	rate := g.wave(42, 25, 50, 0)
 	g.spark("nginx.traffic", fmt.Sprintf("%.1f req/s", rate), rate, "req/s")
+	g.webPoints("apache", 36, 18)
+	ar := g.wave(36, 18, 47, 0.3)
+	g.spark("apache.rate", fmt.Sprintf("%.1f req/s", ar), ar, "req/s")
+	ab := g.wave(9, 3, 41, 0)
+	g.spark("apache.busy", fmt.Sprintf("%.0f busy", ab), ab, "workers")
+	at := g.wave(2.2e6, 9e5, 37, 1)
+	g.spark("apache.throughput", module.FormatBytes(at)+"/s", at, "B/s")
+	ac := g.wave(14, 8, 55, 0)
+	g.spark("apache.cpu", fmt.Sprintf("%.1f%%", ac), ac, "%")
 	q := g.wave(1850, 900, 45, 0.5)
 	g.spark("mysql.qps", fmt.Sprintf("%.0f queries/s", q), q, "q/s")
 	th := g.wave(4, 3, 30, 0)
@@ -96,6 +105,13 @@ func (g *gen) snapshots(now time.Time) {
 		[]string{now.Add(-40 * time.Second).Format("15:04:05"), "200", "GET", "/reports/monthly", "1240"},
 		[]string{now.Add(-95 * time.Second).Format("15:04:05"), "200", "POST", "/api/orders", "860"},
 		[]string{now.Add(-3 * time.Minute).Format("15:04:05"), "200", "GET", "/search?q=lamp", "512"}))
+
+	g.emit("apache.stats", stat("version", "Apache/2.4.58 (Ubuntu)", "mpm", "event", "uptime", "6d4h12m0s", "workers", "9 busy / 141 idle",
+		"requests/s", fmt.Sprintf("%.1f", g.wave(36, 18, 47, 0.3)), "traffic", "2.1 MiB/s", "requests", "18442071", "sent", "412.0 GiB", "cpu", "14.2%", "load", "0.82 0.64 0.51"))
+	g.emit("apache.workers", module.GaugeData{Label: "9 / 150 busy", Value: 9, Max: 150})
+	g.emit("apache.scoreboard", tbl([]string{"state", ">workers", ">share"},
+		[]string{"_ waiting", "132", "88%"}, []string{"W sending", "6", "4%"}, []string{"K keepalive", "3", "2%"}, []string{". open slot", "9", "6%"}))
+	g.webSnapshots("apache", now)
 
 	g.emit("mysql.stats", stat("queries/s", fmt.Sprintf("%.0f", g.wave(1850, 900, 45, 0.5)), "threads", "9 (4 running)",
 		"connections", "47 / 500", "slow queries", "312", "table cache", "98% hit"))
@@ -216,6 +232,10 @@ func (g *gen) logs(t time.Time) {
 	if g.r.IntN(12) == 0 {
 		g.rare(t)
 	}
+	line("apache.access", "apache.access", module.LevelInfo, g.pick([]string{
+		`10.0.0.5 - - [09/Dec/2026:10:14:02 +0000] "GET /products/42 HTTP/1.1" 200 5120`,
+		`10.0.0.9 - - [09/Dec/2026:10:14:03 +0000] "POST /api/orders HTTP/1.1" 201 312`,
+		`203.0.113.7 - - [09/Dec/2026:10:14:03 +0000] "GET /api/cart HTTP/1.1" 200 884`}))
 	line("phpfpm.access", "www", module.LevelInfo, g.pick([]string{"GET /products/42 200 41ms 6M", "POST /api/orders 201 96ms 8M", "GET /api/cart 200 22ms 4M"}))
 	line("logs.stream", g.pick([]string{"laravel.log", "syslog", "nginx.error"}), module.LevelInfo,
 		g.pick([]string{"local.INFO: order 8123 paid", "Started Session 412 of User deploy.", "queue: processed App\\Jobs\\SendInvoice in 212ms", "cron: (www-data) CMD (php artisan schedule:run)"}))
@@ -235,7 +255,37 @@ func (g *gen) rare(t time.Time) {
 	}
 	line("mysql.slow", "shop", module.LevelWarn, "  4.8s  rows 612000/140  SELECT o.id, SUM(i.qty * i.price) FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.created_at > ? GROUP BY o.id")
 	line("nginx.errors", "nginx.error", module.LevelError, "connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.7, request: \"GET /api/orders/812 HTTP/1.1\"")
+	line("apache.errors", "apache.error", module.LevelError, "[proxy_fcgi:error] [pid 2210] [client 203.0.113.7:51214] AH01071: Got error 'Primary script unknown'")
 	line("phpfpm.slow", "www", module.LevelWarn, "[pool www] pid 3341 script_filename = /var/www/shop/public/index.php  app.php:88 App\\Report->build()")
 	line("mysql.errors", "mysql", module.LevelWarn, "[Warning] Aborted connection 88102 to db: 'shop' user: 'shop' host: '10.0.0.9' (Got timeout reading communication packets)")
 	line("phpfpm.errors", "php-fpm", module.LevelError, "PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted in /var/www/shop/app/Report.php on line 212")
+}
+
+// webPoints emits the sparklines every access-log based web module has.
+func (g *gen) webPoints(prefix string, base, amp float64) {
+	r := g.wave(base, amp, 50, 0.7)
+	g.spark(prefix+".traffic", fmt.Sprintf("%.1f req/s", r), r, "req/s")
+	b := g.wave(2.4e6, 9e5, 38, 0.2)
+	g.spark(prefix+".bandwidth", module.FormatBytes(b)+"/s", b, "B/s")
+}
+
+// webSnapshots emits the tables every access-log based web module has.
+func (g *gen) webSnapshots(prefix string, now time.Time) {
+	g.emit(prefix+".status", stat("requests", "2514", "2xx", "2398", "3xx", "41", "4xx", "58", "5xx", "17", "avg", "38 ms", "max", "1240 ms"))
+	g.emit(prefix+".requests", sev(g.requestRows(now, 14), 1, statusSev))
+	g.emit(prefix+".slowest", tbl([]string{"time", ">status", "method", "path", ">ms"},
+		[]string{now.Add(-40 * time.Second).Format("15:04:05"), "200", "GET", "/reports/monthly", "1240"},
+		[]string{now.Add(-95 * time.Second).Format("15:04:05"), "200", "POST", "/api/orders", "860"},
+		[]string{now.Add(-3 * time.Minute).Format("15:04:05"), "200", "GET", "/search", "512"}))
+	g.emit(prefix+".codes", sev(tbl([]string{">STATUS", ">COUNT"},
+		[]string{"200", "11820"}, []string{"304", "2140"}, []string{"302", "310"}, []string{"404", "202"}, []string{"502", "17"}), 0, statusSev))
+	g.emit(prefix+".top", tbl([]string{"REQUEST", ">COUNT", ">AVG ms", ">TOTAL", ">5xx"},
+		[]string{"GET /api/cart", "4120", "22", "1m30s", "0"},
+		[]string{"GET /products/:id", "3260", "41", "2m13s", "0"},
+		[]string{"POST /api/orders", "412", "96", "39s", "9"},
+		[]string{"GET /", "388", "12", "4s", "0"}))
+	g.emit(prefix+".clients", tbl([]string{"CLIENT", ">REQUESTS", ">SENT", ">4xx/5xx"},
+		[]string{"10.0.0.5", "5120", "88M", "12"},
+		[]string{"203.0.113.7", "910", "21M", "44"},
+		[]string{"198.51.100.20", "402", "9M", "0"}))
 }

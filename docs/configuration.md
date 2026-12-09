@@ -116,6 +116,7 @@ modules:
 |---|---|---|
 | `system` | `disk_path`, `intervals.{cpu,memory,disk,network,processes}` | [system](modules/system.md) |
 | `nginx` | `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold` | [nginx](modules/nginx.md) |
+| `apache` | `status_url`, `username`, `password`, `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold`, `interval` | [apache](modules/apache.md) |
 | `phpfpm` | `listen`, `status_path`, `slowlog`, `access_log`, `error_log`, `max_children`, `pool`, `interval` | [phpfpm](modules/phpfpm.md) |
 | `mysql` | `dsn`, `cnf`, `user`, `password`, `socket`, `host`, `redact_literals`, `interval`, `history_interval`, `history_min` | [mysql](modules/mysql.md) |
 | `redis` | `addr`, `username`, `password`, `password_file`, `tls`, `interval`, `redact_values`, `slowlog_entries`, `clients_limit`, `commands_limit`, `pubsub_patterns`, `pubsub_redact`, `streams` | [redis](modules/redis.md) |
