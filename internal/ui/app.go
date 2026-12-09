@@ -652,7 +652,7 @@ func (m *Model) panelFor(id string, w, h int, focused bool) []string {
 		content = renderWidget(m.th, snap, w-2, h-2, floor, m.zoom) // zoomed logs wrap, so long statements are not cut
 	}
 	title := m.titleOf(id)
-	if m.hasMore(id) && !(m.zoom && len(m.zoomPanels()) > 0 && m.zoomPanels()[0] == id) {
+	if m.hasMore(id) && (!m.zoom || len(m.zoomPanels()) == 0 || m.zoomPanels()[0] != id) {
 		title += " »" // enter opens more than this widget
 	}
 	if f.raw != "" {
@@ -1028,20 +1028,20 @@ func (m *Model) renderHelp(w, h int) []string {
 		"",
 		m.th.Accent.Render("Modules"),
 	}
-	any := false
+	listed := false
 	for _, name := range m.o.Modules {
 		st, ok := m.o.Source.ModuleStatus(name)
 		if !ok {
 			continue
 		}
-		any = true
+		listed = true
 		msg := st.Message
 		if msg == "" {
 			msg = st.State.String()
 		}
 		lines = append(lines, "  "+m.th.StateStyle(st.State).Render("●")+" "+fit(name, 10)+" "+m.th.Muted.Render(msg))
 	}
-	if !any {
+	if !listed {
 		lines = append(lines, m.th.Muted.Render("  none detected"))
 	}
 	if len(m.o.Warnings) > 0 {

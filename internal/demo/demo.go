@@ -15,9 +15,9 @@ import (
 )
 
 // Modules returns a demo stand-in for each of the given real modules.
-func Modules(real []module.Module) []module.Module {
-	out := make([]module.Module, 0, len(real))
-	for _, m := range real {
+func Modules(inner []module.Module) []module.Module {
+	out := make([]module.Module, 0, len(inner))
+	for _, m := range inner {
 		out = append(out, &mod{inner: m})
 	}
 	return out

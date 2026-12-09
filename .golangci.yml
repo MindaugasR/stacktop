@@ -10,6 +10,51 @@ linters:
     - misspell
     - bodyclose
     - revive
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - fmt.Fprint
+        - (io.Closer).Close
+        - (net.Conn).Close
+        - (net.Listener).Close
+        - (*database/sql.Rows).Close
+        - (*os.File).Close
+        - (io.ReadCloser).Close
+        - (net.Conn).SetDeadline
+    revive:
+      rules:
+        - name: blank-imports
+          disabled: true   # modules/all exists to link the built-in modules
+        - name: exported
+          disabled: true   # module.ModuleStatus is public API; renaming waits for v1.0
+        - name: unused-parameter
+          disabled: true
+        - name: var-naming
+        - name: indent-error-flow
+        - name: redefines-builtin-id
+        - name: error-return
+        - name: error-strings
+        - name: if-return
+        - name: increment-decrement
+        - name: receiver-naming
+        - name: unexported-return
+        - name: errorf
+        - name: empty-block
+        - name: superfluous-else
+        - name: range
+        - name: time-naming
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: package-comments
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [errcheck]
+      - linters: [staticcheck]
+        text: "QF1002"   # a tagged switch would not read better in the tokenizers
 formatters:
   enable:
     - gofmt

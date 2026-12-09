@@ -19,6 +19,9 @@ jobs:
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
       - run: go test -race ./...
       - name: build
         run: make build

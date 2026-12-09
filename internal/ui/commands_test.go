@@ -11,7 +11,7 @@ import (
 
 func (f *fixture) command(line string) tea.Cmd {
 	f.press(":")
-	f.type_(line)
+	f.typeText(line)
 	return f.press("enter")
 }
 
@@ -22,7 +22,7 @@ func TestCommandModulesAndHelp(t *testing.T) {
 	if f.m.prompt == nil || !strings.Contains(f.m.Content(), ": ▌") {
 		t.Fatalf("`:` opens the command line:\n%s", f.m.Content())
 	}
-	f.type_("modules")
+	f.typeText("modules")
 	f.press("enter")
 	if c := f.m.Content(); !strings.Contains(c, "Modules") || !strings.Contains(c, "nginx") {
 		t.Errorf(":modules lists them:\n%s", c)
@@ -41,7 +41,7 @@ func TestCommandEscCancelsAndQuitQuits(t *testing.T) {
 	f := newFixture(t)
 	f.resize(120, 30)
 	f.press(":")
-	f.type_("q")
+	f.typeText("q")
 	f.press("esc")
 	if f.m.prompt != nil {
 		t.Error("esc cancels without running")

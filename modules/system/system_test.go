@@ -79,7 +79,7 @@ func procCopy(t *testing.T) string {
 	return dir
 }
 
-func edit(t *testing.T, root, file, old, new string) {
+func edit(t *testing.T, root, file, old, repl string) {
 	t.Helper()
 	p := filepath.Join(root, file)
 	b, err := os.ReadFile(p)
@@ -89,7 +89,7 @@ func edit(t *testing.T, root, file, old, new string) {
 	if !strings.Contains(string(b), old) {
 		t.Fatalf("%s lacks %q", file, old)
 	}
-	if err := os.WriteFile(p, []byte(strings.Replace(string(b), old, new, 1)), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte(strings.Replace(string(b), old, repl, 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

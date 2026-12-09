@@ -43,7 +43,7 @@ func dialSystem() (manager, error) {
 	return &dbusManager{conn: conn}, nil
 }
 
-func (d *dbusManager) Close() { d.conn.Close() }
+func (d *dbusManager) Close() { _ = d.conn.Close() }
 
 func (d *dbusManager) ListUnits(ctx context.Context) ([]unit, error) {
 	var raw []struct {

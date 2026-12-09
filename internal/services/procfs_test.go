@@ -205,8 +205,8 @@ func TestIfaceAddrsAreOverridable(t *testing.T) {
 	if err != nil || len(m["eth0"]) != 1 {
 		t.Errorf("%v %v", m, err)
 	}
-	real, err := NewProcFS(fixtures, nil).IfaceAddrs() // the real thing works without privileges
-	if err != nil || len(real) == 0 {
-		t.Errorf("system interfaces: %v %v", real, err)
+	realAddrs, err := NewProcFS(fixtures, nil).IfaceAddrs() // the real thing works without privileges
+	if err != nil || len(realAddrs) == 0 {
+		t.Errorf("system interfaces: %v %v", realAddrs, err)
 	}
 }

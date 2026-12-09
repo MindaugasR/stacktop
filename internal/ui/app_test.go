@@ -900,7 +900,7 @@ func TestPanelsThatOpenMoreAreMarked(t *testing.T) {
 
 // ---- filter ----
 
-func (f *fixture) type_(text string) {
+func (f *fixture) typeText(text string) {
 	for _, r := range text {
 		f.press(string(r))
 	}
@@ -914,7 +914,7 @@ func TestFilterTableLogsAndStat(t *testing.T) {
 	if f.m.prompt == nil || !strings.Contains(f.m.Content(), "/ ▌") {
 		t.Fatalf("the prompt opens in the footer:\n%s", f.m.Content())
 	}
-	f.type_("login")
+	f.typeText("login")
 	c := f.m.Content()
 	if !strings.Contains(c, "/login") || strings.Contains(c, "/api/users") {
 		t.Errorf("only matching rows stay, live while typing:\n%s", c)
@@ -931,7 +931,7 @@ func TestFilterTableLogsAndStat(t *testing.T) {
 	for range "login" {
 		f.press("backspace")
 	}
-	f.type_("POST")
+	f.typeText("POST")
 	if !strings.Contains(f.m.Content(), "/login") || !strings.Contains(f.m.Content(), "Started Session 42") {
 		t.Errorf("POST matches case-insensitively; logs.stream is not filtered")
 	}
@@ -943,7 +943,7 @@ func TestFilterTableLogsAndStat(t *testing.T) {
 	// a log panel: source and text are both searched
 	focusOn(t, f, "logs.stream")
 	f.press("/")
-	f.type_("laravel")
+	f.typeText("laravel")
 	c = f.m.Content()
 	if !strings.Contains(c, "Slow query detected") || strings.Contains(c, "Started Session") {
 		t.Errorf("log filter by source:\n%s", c)
@@ -953,7 +953,7 @@ func TestFilterTableLogsAndStat(t *testing.T) {
 	// nothing matches
 	focusOn(t, f, "nginx.status")
 	f.press("/")
-	f.type_("zzz")
+	f.typeText("zzz")
 	if !strings.Contains(f.m.Content(), "nothing matches zzz") {
 		t.Error("an empty result says so")
 	}
@@ -965,12 +965,12 @@ func TestFilterRegexAndInvalidRegex(t *testing.T) {
 	f.resize(140, 40)
 	focusOn(t, f, "nginx.requests")
 	f.press("/")
-	f.type_("re:/(api|nope)")
+	f.typeText("re:/(api|nope)")
 	c := f.m.Content()
 	if !strings.Contains(c, "/api/users") || strings.Contains(c, "/login") {
 		t.Errorf("regex:\n%s", c)
 	}
-	f.type_("(") // now it does not compile
+	f.typeText("(") // now it does not compile
 	foot := f.m.Content()
 	if !strings.Contains(foot, "invalid regex") || !strings.Contains(foot, "/login") {
 		t.Errorf("an invalid regex shows everything and says so")
@@ -994,7 +994,7 @@ func TestPromptSwallowsKeysAndWorksInZoom(t *testing.T) {
 	f.press("tab") // cpu info panel
 	id := f.m.focusedID()
 	f.press("/")
-	f.type_("model")
+	f.typeText("model")
 	if f.m.filters[id].raw != "model" || len(f.m.filters) != 1 {
 		t.Errorf("filter on %q: %+v", id, f.m.filters)
 	}

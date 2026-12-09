@@ -54,7 +54,7 @@ func doctor(w io.Writer, cfgPath, preset string) int {
 		return 1
 	}
 	svc := services.New(services.Options{})
-	defer svc.Close()
+	defer func() { _ = svc.Close() }()
 	results := core.RunDetectors(context.Background(), reg, services.OSEnv{}, core.DefaultDetectTimeout)
 	sort.Slice(results, func(i, j int) bool { return results[i].Module < results[j].Module })
 	found := map[string]bool{}
@@ -131,11 +131,11 @@ func fileState(path string) string {
 // finds something and still shows nothing.
 func access(path string) string {
 	if st, err := os.Stat(path); err == nil && st.Mode()&os.ModeSocket != 0 {
-		if c, err := net.Dial("unix", path); err != nil {
+		c, err := net.Dial("unix", path)
+		if err != nil {
 			return "[socket: " + err.Error() + "]"
-		} else {
-			c.Close()
 		}
+		_ = c.Close()
 		return "[socket, connectable]"
 	}
 	f, err := os.Open(path)
@@ -148,7 +148,7 @@ func access(path string) string {
 		}
 		return "[" + err.Error() + "]"
 	}
-	f.Close()
+	_ = f.Close()
 	return "[readable]"
 }
 

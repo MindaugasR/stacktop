@@ -246,7 +246,6 @@ func (p *poller) poll(ctx context.Context) error {
 // statsLimit, a few at a time) and turns the cumulative CPU counters into a
 // percentage against the previous reading.
 func (p *poller) fillStats(ctx context.Context, rows []row) {
-	type job struct{ i int }
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, statsParallel)
 	var mu sync.Mutex

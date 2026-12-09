@@ -216,7 +216,6 @@ type session struct {
 	histSeen            map[int64]int64 // last event id reported per thread
 	histWarned          bool
 	lastHist            time.Time
-	tracked             uint64
 	cpuPrev             map[int]uint64
 	cpuAt               time.Time
 }
@@ -252,7 +251,7 @@ func (m *Module) run(ctx context.Context, c conn, every time.Duration) {
 
 func (s *session) drop() {
 	if s.d != nil {
-		s.d.Close()
+		_ = s.d.Close()
 		s.d = nil
 	}
 	s.prev, s.vars = nil, nil
@@ -321,13 +320,6 @@ func (s *session) poll(ctx context.Context, c conn) error {
 	}
 	s.pollExtras(qctx)
 	return nil
-}
-
-func closed() chan struct{} { c := make(chan struct{}); close(c); return c }
-
-func num(st map[string]string, k string) float64 {
-	f, _ := strconv.ParseFloat(st[k], 64)
-	return f
 }
 
 func short(comment string) string {

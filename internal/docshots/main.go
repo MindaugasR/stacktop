@@ -83,7 +83,7 @@ func render(s shot) (string, error) {
 		return "", err
 	}
 	svc := services.New(services.Options{})
-	defer svc.Close()
+	defer func() { _ = svc.Close() }()
 	var results []core.DetectResult
 	for _, m := range reg.Modules() {
 		results = append(results, core.DetectResult{Module: m.Name(), Detection: module.Detection{Found: true}})
