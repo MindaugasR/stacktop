@@ -21,7 +21,7 @@ stacktop · web-dev-01 · up 14d0h · load 0.42            ● system  ● nginx
 │2xx  120                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─ errors (nginx) ─────────────────────────────────────────────────────────────╮
-│14:18:00 connect() failed (111: Connection refused) while connecting to upstr…│
+│14:18:00 nginx.error  connect() failed (111: Connection refused) while connec…│
 ╰──────────────────────────────────────────────────────────────────────────────╯
                                                                                 
                                                                                 

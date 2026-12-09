@@ -111,6 +111,7 @@ func TestResolveSources(t *testing.T) {
 }
 
 type rec struct {
+	module.NopControls
 	mu    sync.Mutex
 	lines []module.LogLine
 	stat  []module.ModuleStatus

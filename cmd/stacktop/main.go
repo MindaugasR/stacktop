@@ -96,6 +96,7 @@ func runApp(cfgPath, preset string) error {
 	return ui.Run(ui.Options{
 		Source:   bus,
 		Visible:  sched,
+		Controls: sched,
 		Registry: reg,
 		Layout:   lay,
 		Theme:    cfg.Theme,

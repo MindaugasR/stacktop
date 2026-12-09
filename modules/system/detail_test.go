@@ -31,7 +31,7 @@ func TestDetailWidgetsAreReferencedAndTyped(t *testing.T) {
 			if len(spec.DefaultIn) != 0 {
 				t.Errorf("detail %s must not be in a preset", d)
 			}
-			if _, ok := detailParent[d]; !ok || newDetailSampler(d, module.Runtime{}) == nil {
+			if _, ok := detailParent[d]; !ok || newDetailSampler(d, module.Runtime{}, nil) == nil {
 				t.Errorf("detail %s has no sampler", d)
 			}
 			referenced[d] = true

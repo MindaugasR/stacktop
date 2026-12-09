@@ -2,6 +2,7 @@ package services
 
 import (
 	"github.com/stacktop/stacktop/pkg/module"
+	"net/netip"
 	"testing"
 	"time"
 )
@@ -152,5 +153,60 @@ func TestProcCPUInfo(t *testing.T) {
 	arm := ParseCPUInfo([]byte("processor : 0\nBogoMIPS : 108.00\n\nHardware : BCM2711\nModel : Raspberry Pi 4 Model B\n"))
 	if arm.Model != "Raspberry Pi 4 Model B" || len(arm.MHz) != 1 {
 		t.Errorf("arm = %+v", arm)
+	}
+}
+
+func TestProcTCPConns(t *testing.T) {
+	conns, err := newFixtureProc().TCPConns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(conns) != 10 { // 8 from tcp, 2 from tcp6
+		t.Fatalf("%d conns", len(conns))
+	}
+	c := conns[3]
+	if c.Local.String() != "10.0.0.5:80" || c.Remote.String() != "203.0.113.7:51322" || c.State != module.StateEstablished ||
+		c.TxQueue != 16 || c.UID != 33 || c.Inode != 10004 {
+		t.Errorf("%+v", c)
+	}
+	if conns[0].State != module.StateListen || conns[0].Local.String() != "0.0.0.0:80" {
+		t.Errorf("listener: %+v", conns[0])
+	}
+	if conns[4].RxQueue != 2 || conns[4].Local.String() != "192.168.1.20:48210" {
+		t.Errorf("%+v", conns[4])
+	}
+	if conns[7].State != module.StateTimeWait || conns[7].State.Live() {
+		t.Errorf("time-wait: %+v", conns[7])
+	}
+	v6 := conns[9]
+	if v6.Local.String() != "[2001:db8::5]:443" || v6.Remote.String() != "[2001:db8::99]:50000" {
+		t.Errorf("ipv6: %+v", v6)
+	}
+	if module.StateSynSent.String() != "SYN_SENT" || module.ConnState(99).String() != "UNKNOWN" {
+		t.Error("state names")
+	}
+}
+
+func TestParseTCPRejectsGarbage(t *testing.T) {
+	if _, err := ParseTCP([]byte("header\n 0: ZZZZ:0050 00000000:0000 0A 0:0 0:0 0 0 0 1\n")); err == nil {
+		t.Error("expected an error for a bad address")
+	}
+	if got, err := ParseTCP([]byte("header\nshort line\n")); err != nil || len(got) != 0 {
+		t.Errorf("short lines are skipped: %v %v", got, err)
+	}
+}
+
+func TestIfaceAddrsAreOverridable(t *testing.T) {
+	s := New(Options{ProcRoot: fixtures, IfaceAddrs: func() (map[string][]netip.Addr, error) {
+		return map[string][]netip.Addr{"eth0": {netip.MustParseAddr("10.0.0.5")}}, nil
+	}})
+	defer s.Close()
+	m, err := s.Proc().IfaceAddrs()
+	if err != nil || len(m["eth0"]) != 1 {
+		t.Errorf("%v %v", m, err)
+	}
+	real, err := NewProcFS(fixtures, nil).IfaceAddrs() // the real thing works without privileges
+	if err != nil || len(real) == 0 {
+		t.Errorf("system interfaces: %v %v", real, err)
 	}
 }

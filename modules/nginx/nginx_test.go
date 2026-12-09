@@ -140,6 +140,7 @@ func TestParseErrorLines(t *testing.T) {
 // ---- aggregator ----
 
 type rec struct {
+	module.NopControls
 	mu    sync.Mutex
 	last  map[string]module.WidgetData
 	count map[string]int

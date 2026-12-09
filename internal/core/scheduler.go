@@ -41,7 +41,10 @@ type instance struct {
 	mod     module.Module
 	cancel  context.CancelFunc
 	widgets []string
+	ctl     chan module.ControlEvent // nil unless the module is Controllable
 }
+
+const controlQueue = 16
 
 // NewScheduler creates a scheduler. Modules run under a context that is
 // cancelled by StopAll.
@@ -145,7 +148,48 @@ func (s *Scheduler) startLocked(m module.Module, widgets []string) {
 		s.o.Bus.SetStatus(name, module.ModuleStatus{State: module.Down, Message: err.Error()})
 		return
 	}
-	s.running[name] = &instance{mod: m, cancel: cancel, widgets: widgets}
+	inst := &instance{mod: m, cancel: cancel, widgets: widgets}
+	if c, ok := m.(module.Controllable); ok {
+		inst.ctl = make(chan module.ControlEvent, controlQueue)
+		go s.controlLoop(ctx, name, c, inst.ctl)
+	}
+	s.running[name] = inst
+}
+
+// controlLoop delivers control events to the module one at a time, so a slow
+// module delays only its own controls and never the UI.
+func (s *Scheduler) controlLoop(ctx context.Context, name string, c module.Controllable, ch <-chan module.ControlEvent) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev := <-ch:
+			if err := callWithTimeout(s.o.StopTimeout, func() error { c.Control(ev); return nil }); err != nil {
+				s.o.Log.Debugf("scheduler: control %s/%s: %v", name, ev.Control, err)
+			}
+		}
+	}
+}
+
+// Control forwards a user's control operation to the module that owns the
+// widget. It never blocks: if the module is not running, is not Controllable
+// or is too slow, the event is dropped.
+func (s *Scheduler) Control(ev module.ControlEvent) {
+	info, ok := s.o.Registry.Widget(ev.Widget)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	inst := s.running[info.Module]
+	s.mu.Unlock()
+	if inst == nil || inst.ctl == nil {
+		return
+	}
+	select {
+	case inst.ctl <- ev:
+	default:
+		s.o.Log.Debugf("scheduler: control queue of %s is full", info.Module)
+	}
 }
 
 func (s *Scheduler) stopLocked(name string, inst *instance) {

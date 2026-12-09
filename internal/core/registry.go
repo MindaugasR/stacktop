@@ -4,6 +4,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/stacktop/stacktop/pkg/module"
@@ -45,7 +46,52 @@ func NewRegistry(mods ...module.Module) (*Registry, error) {
 			r.order = append(r.order, w.ID)
 		}
 	}
+	for _, id := range r.order { // needs every id registered, so a second pass
+		if err := r.validateView(r.widgets[id]); err != nil {
+			return nil, err
+		}
+	}
 	return r, nil
+}
+
+// ReservedKeys are the keys the core uses itself; controls may not take them.
+var ReservedKeys = []string{"q", "p", "?", "/", ":", "tab", "shift+tab", "enter", "esc", "ctrl+c", "e",
+	"1", "2", "3", "4", "5", "6", "7", "8", "9"}
+
+// ControlKeys splits a control's Key into the keys that operate it.
+func ControlKeys(c module.ControlSpec) []string { return strings.Fields(c.Key) }
+
+func (r *Registry) validateView(w WidgetInfo) error {
+	for _, d := range w.Detail {
+		dw, ok := r.widgets[d]
+		if !ok || dw.Module != w.Module {
+			return fmt.Errorf("widget %q: detail %q is not a widget of module %q", w.ID, d, w.Module)
+		}
+	}
+	ids, keys := map[string]bool{}, map[string]string{}
+	for _, c := range w.Controls {
+		if c.ID == "" || ids[c.ID] {
+			return fmt.Errorf("widget %q: control id %q is empty or duplicated", w.ID, c.ID)
+		}
+		ids[c.ID] = true
+		ks := ControlKeys(c)
+		switch want := map[module.ControlKind]int{module.Select: 2, module.Toggle: 1, module.Action: 1}[c.Kind]; {
+		case want == 0:
+			return fmt.Errorf("widget %q: control %q has an unknown kind", w.ID, c.ID)
+		case len(ks) != want:
+			return fmt.Errorf("widget %q: control %q needs %d key(s), has %q", w.ID, c.ID, want, c.Key)
+		}
+		for _, k := range ks {
+			if slices.Contains(ReservedKeys, k) {
+				return fmt.Errorf("widget %q: control %q uses reserved key %q", w.ID, c.ID, k)
+			}
+			if other, dup := keys[k]; dup {
+				return fmt.Errorf("widget %q: key %q is used by both %q and %q", w.ID, k, other, c.ID)
+			}
+			keys[k] = c.ID
+		}
+	}
+	return nil
 }
 
 // DefaultRegistry indexes every module registered through module.Register.

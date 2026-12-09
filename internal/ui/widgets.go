@@ -293,7 +293,7 @@ func renderLogs(th Theme, logs []module.LogLine, w, h int) []string {
 		}
 		prefix := l.Time.Format("15:04:05") + " "
 		src := ""
-		if l.Source != "" && w >= 80 {
+		if l.Source != "" && w >= 60 {
 			src = fit(l.Source, 12) + " "
 		}
 		textW := max(w-len(prefix)-lipgloss.Width(src), 0)

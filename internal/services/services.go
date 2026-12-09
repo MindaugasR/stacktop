@@ -4,6 +4,7 @@ package services
 
 import (
 	"context"
+	"net/netip"
 
 	"github.com/stacktop/stacktop/pkg/module"
 )
@@ -22,6 +23,9 @@ var _ module.Services = (*Services)(nil)
 type Options struct {
 	ProcRoot string       // default "/proc"
 	Clock    module.Clock // default wall clock
+	// IfaceAddrs overrides how interface addresses are read (tests); the
+	// default asks the kernel through the standard library.
+	IfaceAddrs func() (map[string][]netip.Addr, error)
 }
 
 // New builds the shared services.
@@ -32,9 +36,13 @@ func New(o Options) *Services {
 	if o.Clock == nil {
 		o.Clock = RealClock{}
 	}
+	proc := NewProcFS(o.ProcRoot, o.Clock)
+	if o.IfaceAddrs != nil {
+		proc.ifaceAddrs = o.IfaceAddrs
+	}
 	return &Services{
 		tailer: NewTailer(o.Clock),
-		proc:   NewProcFS(o.ProcRoot, o.Clock),
+		proc:   proc,
 		masker: NewMasker(),
 		clk:    o.Clock,
 	}

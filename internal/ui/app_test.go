@@ -36,6 +36,33 @@ func ws(id, title string, t module.WidgetType) module.WidgetSpec {
 	return module.WidgetSpec{ID: id, Title: title, Type: t}
 }
 
+func netSpec() module.WidgetSpec {
+	w := withDetail(ws("system.network", "network", module.Sparkline), "system.network.conns")
+	w.Controls = []module.ControlSpec{
+		{ID: "iface", Label: "interface", Kind: module.Select, Key: "[ ]"},
+		{ID: "errs", Label: "errors only", Kind: module.Toggle, Key: "x"},
+		{ID: "go", Label: "run it", Kind: module.Action, Key: "g"},
+	}
+	return w
+}
+
+type ctlRecorder struct {
+	mu  sync.Mutex
+	got []module.ControlEvent
+}
+
+func (c *ctlRecorder) Control(ev module.ControlEvent) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.got = append(c.got, ev)
+}
+
+func (c *ctlRecorder) events() []module.ControlEvent {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]module.ControlEvent(nil), c.got...)
+}
+
 func withDetail(s module.WidgetSpec, ids ...string) module.WidgetSpec {
 	s.Detail = ids
 	return s
@@ -62,9 +89,10 @@ func (v *visRecorder) last() []string {
 }
 
 type fixture struct {
-	m   *Model
-	bus *core.Bus
-	vis *visRecorder
+	m    *Model
+	bus  *core.Bus
+	vis  *visRecorder
+	ctls *ctlRecorder
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -73,7 +101,8 @@ func newFixture(t *testing.T) *fixture {
 			withDetail(ws("system.cpu", "cpu", module.Gauge), "system.cpu.info", "system.cpu.cores"),
 			ws("system.cpu.info", "cpu info", module.Stat), ws("system.cpu.cores", "cpu cores", module.Table),
 			ws("system.memory", "memory", module.Gauge),
-			ws("system.disk", "disk", module.Gauge), ws("system.network", "network", module.Sparkline),
+			ws("system.disk", "disk", module.Gauge),
+			netSpec(), ws("system.network.conns", "connections", module.LogStream),
 			ws("system.processes", "processes", module.Table)}},
 		fakeMod{"nginx", []module.WidgetSpec{
 			ws("nginx.requests", "requests", module.Table), ws("nginx.traffic", "traffic", module.Sparkline),
@@ -107,16 +136,16 @@ func newFixture(t *testing.T) *fixture {
 		{Name: "processes", Rows: []layout.Row{row("system.processes")}},
 	}}
 
-	vis := &visRecorder{}
+	vis, ctls := &visRecorder{}, &ctlRecorder{}
 	m := New(Options{
-		Source: bus, Visible: vis, Registry: reg, Layout: lay, Theme: "plain",
+		Source: bus, Visible: vis, Controls: ctls, Registry: reg, Layout: lay, Theme: "plain",
 		Modules: []string{"system", "nginx", "logs"},
 		Header:  func() HeaderInfo { return HeaderInfo{Host: "web-dev-01", Uptime: 14 * 24 * time.Hour, Load: 0.42} },
 		Now:     func() time.Time { return time.Date(2026, 1, 2, 14, 18, 0, 0, time.UTC) },
 	})
 	t.Cleanup(m.Close)
 	populate(bus)
-	return &fixture{m: m, bus: bus, vis: vis}
+	return &fixture{m: m, bus: bus, vis: vis, ctls: ctls}
 }
 
 func populate(bus *core.Bus) {
@@ -445,5 +474,138 @@ func TestZoomDetailsWhilePaused(t *testing.T) {
 	f.press("enter")
 	if got := f.m.Content(); !strings.Contains(got, "cpu1") {
 		t.Errorf("details opened while paused must still show data:\n%s", got)
+	}
+}
+
+func zoomNetwork(t *testing.T, f *fixture) {
+	t.Helper()
+	f.resize(120, 30)
+	f.bus.Emitter("system").Control("system.network", "iface", module.ControlState{Options: []string{"all", "eth0", "eth1", "lo"}, Value: "eth0"})
+	f.bus.Emitter("system").Control("system.network", "errs", module.ControlState{On: true})
+	f.bus.Sync()
+	f.press("tab")
+	f.press("tab")
+	f.press("tab") // cpu -> memory -> disk -> network
+	f.press("enter")
+	f.m.Update(nil) // redraw
+}
+
+func TestControlsAreDrawnUnderTheZoomedWidget(t *testing.T) {
+	f := newFixture(t)
+	zoomNetwork(t, f)
+	got := f.m.Content()
+	for _, want := range []string{"interface", "all  ‹eth0›  eth1  lo", "[ ]", "errors only", "[x] on", "run it"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q:\n%s", want, got)
+		}
+	}
+	if lines := strings.Split(got, "\n"); len(lines) != 30 {
+		t.Errorf("frame has %d lines", len(lines))
+	}
+	f.press("esc")
+	if strings.Contains(f.m.Content(), "‹eth0›") {
+		t.Error("controls must only show while zoomed")
+	}
+}
+
+func TestControlKeysSendEvents(t *testing.T) {
+	f := newFixture(t)
+	zoomNetwork(t, f)
+	f.press("]")
+	f.press("[")
+	f.press("x")
+	f.press("g")
+	want := []module.ControlEvent{
+		{Widget: "system.network", Control: "iface", Value: "eth1"},
+		{Widget: "system.network", Control: "iface", Value: "all"},
+		{Widget: "system.network", Control: "errs", On: false}, // it was on
+		{Widget: "system.network", Control: "go"},
+	}
+	got := f.ctls.events()
+	if len(got) != len(want) {
+		t.Fatalf("events = %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("event %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestSelectWrapsAround(t *testing.T) {
+	f := newFixture(t)
+	zoomNetwork(t, f)
+	f.bus.Emitter("system").Control("system.network", "iface", module.ControlState{Options: []string{"all", "eth0", "lo"}, Value: "lo"})
+	f.bus.Sync()
+	f.press("]")
+	f.bus.Emitter("system").Control("system.network", "iface", module.ControlState{Options: []string{"all", "eth0", "lo"}, Value: "all"})
+	f.bus.Sync()
+	f.press("[")
+	got := f.ctls.events()
+	if len(got) != 2 || got[0].Value != "all" || got[1].Value != "lo" {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestControlKeysOnlyWorkWhenZoomed(t *testing.T) {
+	f := newFixture(t)
+	f.resize(120, 30)
+	f.press("tab")
+	f.press("tab")
+	f.press("tab")
+	f.press("]") // focused but not zoomed
+	f.press("x")
+	if got := f.ctls.events(); len(got) != 0 {
+		t.Errorf("%+v", got)
+	}
+	f.press("enter")
+	f.press("tab") // zoomed on logs?/next widget without controls
+	f.press("]")
+	if got := f.ctls.events(); len(got) != 0 {
+		t.Errorf("a widget without controls received %+v", got)
+	}
+}
+
+func TestSelectWithNoOptionsYet(t *testing.T) {
+	f := newFixture(t)
+	f.resize(120, 30)
+	f.press("tab")
+	f.press("tab")
+	f.press("tab")
+	f.press("enter")
+	f.press("]")
+	if got := f.ctls.events(); len(got) != 0 {
+		t.Errorf("no options published yet, nothing to select: %+v", got)
+	}
+	if !strings.Contains(f.m.Content(), "waiting for data") {
+		t.Error("the selector should say it waits for data")
+	}
+}
+
+func TestOptionBarKeepsSelectionVisibleWhenNarrow(t *testing.T) {
+	f := newFixture(t)
+	opts := []string{"all", "eth0", "eth1", "eth2", "eth3", "wlan0", "docker0", "br-0123456789ab", "lo"}
+	bar := f.m.optionBar(module.ControlState{Options: opts, Value: "docker0"}, 30)
+	plain := bar // the fixture uses the unstyled theme
+	if !strings.Contains(plain, "‹docker0›") || len([]rune(plain)) > 30 {
+		t.Errorf("%q (%d runes)", plain, len([]rune(plain)))
+	}
+	if !strings.Contains(plain, "…") {
+		t.Errorf("hidden options should be hinted: %q", plain)
+	}
+}
+
+func TestDetailWidthsGiveTheLeftoverToTheLog(t *testing.T) {
+	f := newFixture(t)
+	w, ok := f.m.detailWidths([]string{"system.cpu.cores", "system.network.conns"}, 120)
+	if !ok || w[0]+w[1] != 120 || w[1] < logNaturalWidth {
+		t.Errorf("widths = %v %v", w, ok)
+	}
+	// too narrow for both: the caller falls back to stacking
+	if _, ok := f.m.detailWidths([]string{"system.cpu.cores", "system.network.conns"}, 90); ok && true {
+		w, _ := f.m.detailWidths([]string{"system.cpu.cores", "system.network.conns"}, 90)
+		if w[0] < 28 {
+			t.Errorf("table squeezed below its minimum: %v", w)
+		}
 	}
 }
