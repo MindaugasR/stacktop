@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -38,7 +40,12 @@ func TestRunAppReportsConfigErrors(t *testing.T) {
 func TestModuleOrderPutsSystemFirst(t *testing.T) {
 	reg := mustRegistry(t)
 	got := moduleOrder(reg)
-	if got[0] != "system" || len(got) != 3 || got[1] != "logs" || got[2] != "nginx" {
-		t.Errorf("%v", got)
+	if got[0] != "system" || !sort.StringsAreSorted(got[1:]) {
+		t.Errorf("system first, then alphabetical: %v", got)
+	}
+	for _, want := range []string{"logs", "nginx", "docker", "systemd"} { // new built-in modules must not need this test edited
+		if !slices.Contains(got, want) {
+			t.Errorf("%s is not registered: %v", want, got)
+		}
 	}
 }
