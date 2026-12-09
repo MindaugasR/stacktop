@@ -17,6 +17,18 @@ func (g *gen) points(time.Time) {
 	g.spark("system.network", fmt.Sprintf("↓%s/s ↑%s/s", module.FormatBytes(rx), module.FormatBytes(tx)), rx+tx, "B/s")
 	rate := g.wave(42, 25, 50, 0)
 	g.spark("nginx.traffic", fmt.Sprintf("%.1f req/s", rate), rate, "req/s")
+	mqTotal := g.wave(2400, 900, 48, 0.3)
+	g.spark("rabbitmq.messages", fmt.Sprintf("%.0f messages", mqTotal), mqTotal, "msgs")
+	mqReady := g.wave(2100, 800, 48, 0.5)
+	g.spark("rabbitmq.ready", fmt.Sprintf("%.0f ready", mqReady), mqReady, "msgs")
+	mqUnacked := g.wave(300, 60, 30, 0)
+	g.spark("rabbitmq.unacked", fmt.Sprintf("%.0f unacked", mqUnacked), mqUnacked, "msgs")
+	mqPub := g.wave(180, 70, 42, 0)
+	g.spark("rabbitmq.publish", fmt.Sprintf("%.1f msg/s", mqPub), mqPub, "msg/s")
+	mqDel := g.wave(165, 60, 42, 0.4)
+	g.spark("rabbitmq.deliver", fmt.Sprintf("%.1f msg/s", mqDel), mqDel, "msg/s")
+	g.spark("rabbitmq.ack", fmt.Sprintf("%.1f msg/s", mqDel-3), mqDel-3, "msg/s")
+	g.spark("rabbitmq.depth", fmt.Sprintf("emails: %.0f messages", mqTotal/2), mqTotal/2, "msgs")
 	q := g.wave(1850, 900, 45, 0.5)
 	g.spark("mysql.qps", fmt.Sprintf("%.0f queries/s", q), q, "q/s")
 	th := g.wave(4, 3, 30, 0)
@@ -81,6 +93,33 @@ func (g *gen) snapshots(now time.Time) {
 		[]string{now.Add(-40 * time.Second).Format("15:04:05"), "200", "GET", "/reports/monthly", "1240"},
 		[]string{now.Add(-95 * time.Second).Format("15:04:05"), "200", "POST", "/api/orders", "860"},
 		[]string{now.Add(-3 * time.Minute).Format("15:04:05"), "200", "GET", "/search?q=lamp", "512"}))
+
+	g.emit("rabbitmq.stats", stat("cluster", "rabbit@mq-01", "version", "3.13.7 (erlang 26.2.5)", "queues", "14", "connections", "38", "channels", "61", "consumers", "22", "ready", "2104", "unacked", "312"))
+	g.emit("rabbitmq.memory", module.GaugeData{Label: "412 MiB / 6.4 GiB", Value: 412, Max: 6554})
+	g.emit("rabbitmq.fds", module.GaugeData{Label: "118 / 1048576 fds", Value: 118, Max: 1048576})
+	g.emit("rabbitmq.queues", sev(tbl([]string{"QUEUE", "VHOST", "STATE", ">READY", ">UNACKED", ">IN/s", ">OUT/s", ">CONSUMERS", ">MEMORY"},
+		[]string{"emails", "/", "running", "1840", "120", "92.0", "88.4", "4", "18 MiB"},
+		[]string{"orders", "/", "running", "210", "180", "64.2", "63.9", "6", "6.1 MiB"},
+		[]string{"reports", "/", "running", "54", "12", "3.1", "3.0", "2", "1.2 MiB"},
+		[]string{"dead-letters", "/", "running", "0", "0", "", "", "0", "88 KiB"}), 2, func(s string) module.Severity {
+		if s != "running" {
+			return module.SevError
+		}
+		return module.SevNone
+	}))
+	g.emit("rabbitmq.queue", stat("queue", "emails", "vhost", "/", "state", "running", "type", "classic", "durable", "true", "node", "rabbit@mq-01", "messages", "1960",
+		"ready", "1840", "unacked", "120", "consumers", "4", "publish/s", "92.0", "deliver/s", "88.4", "ack/s", "88.1", "redeliver/s", "0.2", "memory", "18 MiB"))
+	g.emit("rabbitmq.connections", tbl([]string{"CLIENT", "USER", "VHOST", "STATE", ">CHANNELS", ">RECV/s", ">SEND/s"},
+		[]string{"app-web-1", "shop", "/", "running", "4", "42 KiB", "9 KiB"},
+		[]string{"worker-emails", "shop", "/", "running", "6", "3 KiB", "61 KiB"},
+		[]string{"10.0.0.9:51422", "admin", "/", "running", "1", "0 B", "0 B"}))
+	g.emit("rabbitmq.consumers", tbl([]string{"QUEUE", "VHOST", "TAG", "CHANNEL", ">PREFETCH", "ACK", "ACTIVE"},
+		[]string{"emails", "/", "amq.ctag-x1", "10.0.0.5:51120 -> 10.0.0.2:5672 (1)", "20", "yes", "yes"},
+		[]string{"orders", "/", "amq.ctag-x2", "10.0.0.6:44018 -> 10.0.0.2:5672 (2)", "10", "yes", "yes"}))
+	g.emit("rabbitmq.exchanges", tbl([]string{"EXCHANGE", "VHOST", "TYPE", ">IN/s", ">OUT/s"},
+		[]string{"app.events", "/", "topic", "184.0", "190.2"}, []string{"(AMQP default)", "/", "direct", "64.2", "64.2"}))
+	g.emit("rabbitmq.nodes", tbl([]string{"NODE", "STATE", ">UPTIME", ">MEMORY", ">DISK FREE", ">FDS", ">SOCKETS", ">PROCS", "ALARMS"},
+		[]string{"rabbit@mq-01", "running", "12d4h3m0s", "412 MiB / 6.4 GiB", "88 GiB", "118 / 1048576", "41 / 943626", "812 / 1048576", ""}))
 
 	g.emit("mysql.stats", stat("queries/s", fmt.Sprintf("%.0f", g.wave(1850, 900, 45, 0.5)), "threads", "9 (4 running)",
 		"connections", "47 / 500", "slow queries", "312", "table cache", "98% hit"))
@@ -175,6 +214,7 @@ func (g *gen) logs(t time.Time) {
 	if g.r.IntN(12) == 0 {
 		g.rare(t)
 	}
+	line("rabbitmq.log", "rabbitmq", module.LevelInfo, g.pick([]string{"accepting AMQP connection 10.0.0.5:51120 -> 10.0.0.2:5672", "connection 10.0.0.9:44018 -> 10.0.0.2:5672 (app-web-1): user 'shop' authenticated and granted access to vhost '/'", "closing AMQP connection 10.0.0.9:44018 -> 10.0.0.2:5672 (app-web-1)"}))
 	line("phpfpm.access", "www", module.LevelInfo, g.pick([]string{"GET /products/42 200 41ms 6M", "POST /api/orders 201 96ms 8M", "GET /api/cart 200 22ms 4M"}))
 	line("logs.stream", g.pick([]string{"laravel.log", "syslog", "nginx.error"}), module.LevelInfo,
 		g.pick([]string{"local.INFO: order 8123 paid", "Started Session 412 of User deploy.", "queue: processed App\\Jobs\\SendInvoice in 212ms", "cron: (www-data) CMD (php artisan schedule:run)"}))

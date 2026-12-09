@@ -116,6 +116,7 @@ modules:
 |---|---|---|
 | `system` | `disk_path`, `intervals.{cpu,memory,disk,network,processes}` | [system](modules/system.md) |
 | `nginx` | `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold` | [nginx](modules/nginx.md) |
+| `rabbitmq` | `url`, `username`, `password`, `password_file`, `vhost`, `queue_limit`, `hide_queues`, `interval`, `log_file` | [rabbitmq](modules/rabbitmq.md) |
 | `phpfpm` | `listen`, `status_path`, `slowlog`, `access_log`, `error_log`, `max_children`, `pool`, `interval` | [phpfpm](modules/phpfpm.md) |
 | `mysql` | `dsn`, `cnf`, `user`, `password`, `socket`, `host`, `redact_literals`, `interval`, `history_interval`, `history_min` | [mysql](modules/mysql.md) |
 | `docker` | `socket`, `interval`, `show_stopped` | [docker](modules/docker.md) |
