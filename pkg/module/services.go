@@ -49,6 +49,19 @@ type ProcFS interface {
 	Mounts() ([]Mount, error)
 	Statfs(path string) (FSUsage, error)
 	Hostname() (string, error)
+	// Processes reads /proc/[pid]/stat for every process.
+	Processes() ([]Process, error)
+}
+
+// Process is one /proc/[pid]/stat entry. Times are cumulative clock ticks.
+type Process struct {
+	PID      int
+	Comm     string
+	State    byte
+	UTime    uint64
+	STime    uint64
+	Threads  int
+	RSSPages uint64
 }
 
 // CPUTimes are cumulative jiffies.

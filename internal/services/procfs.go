@@ -52,6 +52,7 @@ type ProcFS struct {
 	net   cacheEntry[[]module.NetIface]
 	disk  cacheEntry[[]module.DiskStat]
 	mount cacheEntry[[]module.Mount]
+	procs cacheEntry[[]module.Process]
 }
 
 // NewProcFS returns a reader rooted at root (normally "/proc").
@@ -161,6 +162,35 @@ func (p *ProcFS) Hostname() (string, error) {
 		}
 	}
 	return os.Hostname()
+}
+
+// Processes implements module.ProcFS. Processes that vanish while being read
+// are skipped silently.
+func (p *ProcFS) Processes() ([]module.Process, error) {
+	return p.procs.get(p.clk, func() ([]module.Process, error) {
+		ents, err := os.ReadDir(p.root)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]module.Process, 0, len(ents))
+		for _, e := range ents {
+			pid, err := strconv.Atoi(e.Name())
+			if err != nil {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(p.root, e.Name(), "stat"))
+			if err != nil {
+				continue
+			}
+			pr, err := ParsePidStat(b)
+			if err != nil {
+				continue
+			}
+			pr.PID = pid
+			out = append(out, pr)
+		}
+		return out, nil
+	})
 }
 
 // ---- parsers (exported for fixture tests and reuse) ----
@@ -362,4 +392,26 @@ func unescapeMount(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
+}
+
+// ParsePidStat parses /proc/[pid]/stat. The command name is in parentheses and
+// may itself contain spaces and parentheses, so the last ")" delimits it.
+func ParsePidStat(b []byte) (module.Process, error) {
+	s := string(b)
+	open, closeIdx := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
+	if open < 0 || closeIdx < open {
+		return module.Process{}, errors.New("parse pid stat: no command name")
+	}
+	f := strings.Fields(s[closeIdx+1:]) // f[0] is field 3 (state)
+	if len(f) < 22 {
+		return module.Process{}, errors.New("parse pid stat: too few fields")
+	}
+	num := func(field int) uint64 { // field is the 1-based index from proc(5)
+		v, _ := strconv.ParseUint(f[field-3], 10, 64)
+		return v
+	}
+	return module.Process{
+		Comm: s[open+1 : closeIdx], State: f[0][0],
+		UTime: num(14), STime: num(15), Threads: int(num(20)), RSSPages: num(24),
+	}, nil
 }
