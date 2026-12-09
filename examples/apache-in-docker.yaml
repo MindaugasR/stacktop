@@ -1,0 +1,33 @@
+# Apache httpd in a Docker container.
+# mod_status must be reachable from the host (publish the port) and the log
+# files must be on a volume the host can read. In docker-compose:
+#
+#   web:
+#     image: httpd:2.4
+#     ports: ["8080:80"]
+#     volumes:
+#       - ./logs/apache:/usr/local/apache2/logs
+#
+# and in httpd.conf: LoadModule status_module modules/mod_status.so
+#
+#   <Location "/server-status">
+#     SetHandler server-status
+#     Require local
+#   </Location>
+#
+# add %D to LogFormat to see how long requests take.
+pages:
+  - name: web
+    rows:
+      - widgets: [apache.stats, apache.workers, apache.rate]
+      - widgets: [apache.requests:2, apache.status]
+      - widgets: [apache.top, apache.slowest]
+      - widgets: [apache.errors]
+
+modules:
+  apache:
+    status_url: http://127.0.0.1:8080/server-status?auto
+    access_log: /home/you/Projects/stack/logs/apache/access_log
+    error_log: /home/you/Projects/stack/logs/apache/error_log
+    log_format: '%h %l %u %t "%r" %>s %b "%{Referer}i" "%{User-Agent}i" %D'
+    ignore_paths: ["/health"]
