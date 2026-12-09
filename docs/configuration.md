@@ -29,3 +29,19 @@ preset fits every server.
 opens a database screen with locks, errors, slow queries and top statements
 ([zoom views](zoom-views.md)). Anything you write in your own config replaces
 the preset's `pages` (and `zoom` entries with the same key).
+
+## Filtering a panel
+
+`/` opens an input line at the bottom for the focused panel (inside a zoom, for
+the focused panel of that zoom). It filters as you type:
+
+- plain text: case-insensitive substring;
+- `re:` prefix: a regular expression, e.g. `re:5\d\d|timeout` (an invalid one shows
+  everything and says so).
+
+Tables are searched row by row (all cells together), logs by source and text,
+key/value panels by key and value. `enter` keeps the filter (the panel title
+shows `/text`), `esc` removes it; typing `/` again edits it. The filter is
+remembered per widget, also when you switch pages or open a zoom. Logs are
+searched through everything stacktop still keeps (the last 500 lines), not just
+what fits on screen.
