@@ -7,11 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"path/filepath"
 	"strings"
 	"sync"
 
+	"github.com/stacktop/stacktop/internal/services"
 	"github.com/stacktop/stacktop/pkg/module"
 )
 
@@ -143,7 +143,7 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 	for _, path := range sources {
 		ch, err := rt.Services.Tail(ctx, path, module.TailOptions{})
 		if err != nil {
-			problems = append(problems, describe(path, err))
+			problems = append(problems, services.DescribeFileError(path, err))
 			continue
 		}
 		followed++
@@ -165,17 +165,6 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 		rt.Emit.Status(module.ModuleStatus{State: module.OK, Message: fmt.Sprintf("following %d files", followed)})
 	}
 	return nil
-}
-
-// describe turns a tail error into a short message with a hint.
-func describe(path string, err error) string {
-	switch {
-	case errors.Is(err, fs.ErrPermission):
-		return path + ": permission denied (add the user to the adm group)"
-	case errors.Is(err, fs.ErrNotExist):
-		return path + ": not found"
-	}
-	return path + ": " + err.Error()
 }
 
 // Stop implements module.Module.

@@ -252,12 +252,3 @@ func TestStopCancelsViaContext(t *testing.T) {
 		t.Fatal("Stop hung after ctx cancel")
 	}
 }
-
-func TestDescribe(t *testing.T) {
-	if s := describe("/x", os.ErrPermission); !strings.Contains(s, "adm group") {
-		t.Error(s)
-	}
-	if s := describe("/x", os.ErrNotExist); !strings.Contains(s, "not found") {
-		t.Error(s)
-	}
-}

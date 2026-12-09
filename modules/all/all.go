@@ -1,0 +1,8 @@
+// Package all links every built-in module into the binary.
+package all
+
+import (
+	_ "github.com/stacktop/stacktop/modules/logs"
+	_ "github.com/stacktop/stacktop/modules/nginx"
+	_ "github.com/stacktop/stacktop/modules/system"
+)
