@@ -23,9 +23,9 @@ func TestBadFlagsAndHelp(t *testing.T) {
 	if code := run([]string{"--nope"}, &out, &errOut); code != 2 {
 		t.Errorf("unknown flag: code=%d", code)
 	}
-	errOut.Reset()
-	if code := run([]string{"-h"}, &out, &errOut); code != 0 || !strings.Contains(errOut.String(), "-config") {
-		t.Errorf("help: code=%d %q", code, errOut.String())
+	out.Reset()
+	if code := run([]string{"-h"}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "--config") {
+		t.Errorf("help: code=%d %q", code, out.String())
 	}
 }
 
