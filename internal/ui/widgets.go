@@ -195,12 +195,17 @@ func renderStat(th Theme, d module.StatData, w, h int) []string {
 	return normalize(lines, w, h)
 }
 
-// columnWidths shrinks the widest columns until the table fits in w cells.
-func columnWidths(d module.TableData, w int) []int {
+// columnWidths gives every column the width of its widest cell (at least
+// floor, which keeps columns from jittering as values change) and shrinks the
+// widest columns until the table fits in w cells.
+func columnWidths(d module.TableData, w int, floor []int) []int {
 	n := len(d.Columns)
 	widths := make([]int, n)
 	for i, c := range d.Columns {
 		widths[i] = lipgloss.Width(c.Title)
+		if i < len(floor) {
+			widths[i] = max(widths[i], floor[i])
+		}
 	}
 	for _, r := range d.Rows {
 		for i := 0; i < n && i < len(r); i++ {
@@ -230,10 +235,15 @@ func columnWidths(d module.TableData, w int) []int {
 }
 
 func renderTable(th Theme, d module.TableData, w, h int) []string {
+	return renderTableFloor(th, d, w, h, nil)
+}
+
+// renderTableFloor is renderTable with minimum column widths.
+func renderTableFloor(th Theme, d module.TableData, w, h int, floor []int) []string {
 	if len(d.Columns) == 0 {
 		return renderWaiting(th, w, h)
 	}
-	widths := columnWidths(d, w)
+	widths := columnWidths(d, w, floor)
 	// Drop trailing columns that still do not fit.
 	used, cols := 0, 0
 	for i, cw := range widths {
@@ -303,7 +313,7 @@ func renderLogs(th Theme, logs []module.LogLine, w, h int) []string {
 }
 
 // renderWidget dispatches on the snapshot's type.
-func renderWidget(th Theme, s core.WidgetSnapshot, w, h int) []string {
+func renderWidget(th Theme, s core.WidgetSnapshot, w, h int, floor []int) []string {
 	switch s.Type {
 	case module.Gauge:
 		return renderGauge(th, s.Gauge, w, h)
@@ -312,7 +322,7 @@ func renderWidget(th Theme, s core.WidgetSnapshot, w, h int) []string {
 	case module.Stat:
 		return renderStat(th, s.Stat, w, h)
 	case module.Table:
-		return renderTable(th, s.Table, w, h)
+		return renderTableFloor(th, s.Table, w, h, floor)
 	case module.LogStream:
 		return renderLogs(th, s.Logs, w, h)
 	}

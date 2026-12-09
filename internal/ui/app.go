@@ -71,6 +71,7 @@ type Model struct {
 	paused  bool
 	help    bool
 	frozen  *frozenSource
+	sticky  sticky
 	view    string
 	lastVer uint64
 	hdr     HeaderInfo
@@ -297,21 +298,25 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.help = false
 		} else if m.zoom {
 			m.zoom = false
+			m.sticky.reset()
 			m.requestVisible()
 		}
 	case "enter":
 		if !m.zoom && len(ids) > 0 {
 			m.zoom = true
+			m.sticky.reset()
 			m.requestVisible()
 		}
 	case "tab":
 		if n := len(ids); n > 0 {
 			m.focus = (m.focus + 1) % n
+			m.sticky.reset()
 			m.requestVisible()
 		}
 	case "shift+tab":
 		if n := len(ids); n > 0 {
 			m.focus = (m.focus + n - 1) % n
+			m.sticky.reset()
 			m.requestVisible()
 		}
 	case "p":
@@ -328,6 +333,7 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if len(s) == 1 && s[0] >= '1' && s[0] <= '9' {
 			if idx := int(s[0] - '1'); idx < len(m.o.Layout.Pages) && idx != m.page {
 				m.page, m.focus, m.zoom = idx, 0, false
+				m.sticky.reset()
 				if m.paused {
 					m.freeze()
 				}
@@ -384,7 +390,11 @@ func (m *Model) panelFor(id string, w, h int, focused bool) []string {
 	case !ok:
 		content = renderWaiting(m.th, w-2, h-2)
 	default:
-		content = renderWidget(m.th, snap, w-2, h-2)
+		var floor []int
+		if snap.Type == module.Table {
+			floor = m.stickyCols(id, snap.Table)
+		}
+		content = renderWidget(m.th, snap, w-2, h-2, floor)
 	}
 	return renderPanel(m.th, m.titleOf(id), content, w, h, focused)
 }
@@ -465,7 +475,7 @@ func (m *Model) statWidth(id string) int {
 	for _, kv := range snap.Stat.Items {
 		line = max(line, kw+2+lipgloss.Width(kv.Value))
 	}
-	return min(max(line+4, 30), 64)
+	return min(max(m.sticky.grow("stat:"+id, line+4), 30), 64)
 }
 
 // statRows is the panel height a Stat snapshot needs.
@@ -572,7 +582,7 @@ func (m *Model) tableWidth(id string) int {
 	}
 	n := len(snap.Table.Columns)
 	sum := n - 1
-	for _, x := range columnWidths(snap.Table, 1<<20) {
+	for _, x := range m.stickyCols(id, snap.Table) {
 		sum += x
 	}
 	return sum + 2
@@ -884,4 +894,37 @@ func (m *Model) optionBar(st module.ControlState, w int) string {
 		parts = append(parts, m.th.Muted.Render("…"))
 	}
 	return strings.Join(parts, "  ")
+}
+
+// ---- steady layout ----
+
+// sticky remembers the widest a column or panel has been, so widths only grow
+// while a view is on screen instead of following every value that changes
+// ("9.9K" -> "10.1K", a longer address). It is reset when the view changes:
+// another page, another zoomed widget, entering or leaving zoom.
+type sticky struct {
+	cols map[string][]int
+	size map[string]int
+}
+
+func (s *sticky) reset() { s.cols, s.size = nil, nil }
+
+// grow records v under key and returns the largest value seen.
+func (s *sticky) grow(key string, v int) int {
+	if s.size == nil {
+		s.size = map[string]int{}
+	}
+	s.size[key] = max(s.size[key], v)
+	return s.size[key]
+}
+
+// stickyCols returns the natural column widths of a table, never narrower than
+// before, and remembers them.
+func (m *Model) stickyCols(id string, d module.TableData) []int {
+	if m.sticky.cols == nil {
+		m.sticky.cols = map[string][]int{}
+	}
+	widths := columnWidths(d, 1<<20, m.sticky.cols[id])
+	m.sticky.cols[id] = widths
+	return widths
 }
