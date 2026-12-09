@@ -1,0 +1,7 @@
+theme: light
+ui:
+  max_fps: 2
+modules:
+  nginx:
+    ignore_paths: ["/health"]
+    access_log: auto

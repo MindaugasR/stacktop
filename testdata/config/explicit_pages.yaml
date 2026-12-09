@@ -1,0 +1,4 @@
+pages:
+  - name: mine
+    rows:
+      - widgets: [system.cpu:3, mysql.queries]
