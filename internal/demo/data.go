@@ -82,6 +82,20 @@ func (g *gen) snapshots(now time.Time) {
 		[]string{now.Add(-95 * time.Second).Format("15:04:05"), "200", "POST", "/api/orders", "860"},
 		[]string{now.Add(-3 * time.Minute).Format("15:04:05"), "200", "GET", "/search?q=lamp", "512"}))
 
+	g.emit("supervisor.stats", stat("version", "4.2.5", "state", "RUNNING", "pid", "812", "running", "5", "backoff", "1", "fatal", "1", "restarts seen", "3"))
+	g.emit("supervisor.health", module.GaugeData{Label: "5 / 7 running", Value: 5, Max: 7, Severity: module.SevWarn})
+	g.emit("supervisor.processes", sev(tbl([]string{"PROGRAM", "STATE", ">PID", ">UPTIME", ">RESTARTS", "INFO"},
+		[]string{"horizon", "RUNNING", "2210", "6d4h12m0s", "", ""},
+		[]string{"queue-worker:00", "RUNNING", "2231", "3h20m5s", "1", ""},
+		[]string{"queue-worker:01", "RUNNING", "2232", "3h20m5s", "1", ""},
+		[]string{"scheduler", "RUNNING", "2240", "6d4h12m0s", "", ""},
+		[]string{"websockets", "RUNNING", "2255", "41m2s", "1", ""},
+		[]string{"mailer", "BACKOFF", "", "", "", "Exited too quickly (process log may have details)"},
+		[]string{"importer", "FATAL", "", "", "", "can't find command '/srv/app/import'"}), 1, supervisorSev))
+	g.emit("supervisor.problems", sev(tbl([]string{"PROGRAM", "STATE", ">SINCE", "WHY"},
+		[]string{"mailer", "BACKOFF", "2s ago", "Exited too quickly (process log may have details)"},
+		[]string{"importer", "FATAL", "12m0s ago", "can't find command '/srv/app/import'"}), 1, supervisorSev))
+
 	g.emit("mysql.stats", stat("queries/s", fmt.Sprintf("%.0f", g.wave(1850, 900, 45, 0.5)), "threads", "9 (4 running)",
 		"connections", "47 / 500", "slow queries", "312", "table cache", "98% hit"))
 	g.emit("mysql.queries", tbl([]string{">ID", "USER", "DB", ">TIME", "STATE", "QUERY"},
@@ -175,6 +189,9 @@ func (g *gen) logs(t time.Time) {
 	if g.r.IntN(12) == 0 {
 		g.rare(t)
 	}
+	line("supervisor.logs", g.pick([]string{"horizon.out", "queue-worker.out", "scheduler.out"}), module.LevelInfo, g.pick([]string{
+		"[2026-12-09 10:14:02][4812] Processing: App\\Jobs\\SendInvoice", "[2026-12-09 10:14:02][4812] Processed:  App\\Jobs\\SendInvoice", "Running scheduled command: inspire"}))
+	line("supervisor.events", "supervisord", module.LevelInfo, g.pick([]string{"success: horizon entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)", "exited: queue-worker_00 (exit status 0; expected)", "spawned: 'queue-worker_00' with pid 2231"}))
 	line("phpfpm.access", "www", module.LevelInfo, g.pick([]string{"GET /products/42 200 41ms 6M", "POST /api/orders 201 96ms 8M", "GET /api/cart 200 22ms 4M"}))
 	line("logs.stream", g.pick([]string{"laravel.log", "syslog", "nginx.error"}), module.LevelInfo,
 		g.pick([]string{"local.INFO: order 8123 paid", "Started Session 412 of User deploy.", "queue: processed App\\Jobs\\SendInvoice in 212ms", "cron: (www-data) CMD (php artisan schedule:run)"}))
@@ -194,4 +211,16 @@ func (g *gen) rare(t time.Time) {
 	line("phpfpm.slow", "www", module.LevelWarn, "[pool www] pid 3341 script_filename = /var/www/shop/public/index.php  app.php:88 App\\Report->build()")
 	line("mysql.errors", "mysql", module.LevelWarn, "[Warning] Aborted connection 88102 to db: 'shop' user: 'shop' host: '10.0.0.9' (Got timeout reading communication packets)")
 	line("phpfpm.errors", "php-fpm", module.LevelError, "PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted in /var/www/shop/app/Report.php on line 212")
+}
+
+func supervisorSev(s string) module.Severity {
+	switch s {
+	case "RUNNING":
+		return module.SevOK
+	case "BACKOFF":
+		return module.SevWarn
+	case "FATAL":
+		return module.SevError
+	}
+	return module.SevNone
 }

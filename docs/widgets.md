@@ -67,6 +67,17 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `phpfpm.queue` | sparkline | Requests waiting for a worker over time |  |
 | `phpfpm.errors` | logstream | php-fpm and PHP errors | prod, dev |
 
+## supervisor
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `supervisor.stats` | stat | Version, state and how many programs run, wait or failed | default, prod, dev, tv |
+| `supervisor.processes` | table | Every program: state, pid, uptime, restarts seen, last error | default, prod, dev, tv |
+| `supervisor.health` | gauge | Programs running out of all programs | dev |
+| `supervisor.problems` | table | Programs that are not running as they should (FATAL, BACKOFF, EXITED unexpectedly) | prod |
+| `supervisor.logs` | logstream | stdout and stderr of the programs, merged (modules.supervisor.log_programs narrows it) | dev |
+| `supervisor.events` | logstream | supervisord's own log: spawned, exited, gave up, ... | default, prod, dev, tv |
+
 ## system
 
 | Widget | Type | Shows | In presets |
