@@ -77,6 +77,11 @@ type fakeServer struct {
 	clients  string
 	commands []string
 	cmdCount int
+
+	channels map[string]int    // pub/sub channel -> subscribers
+	streams  map[string]string // stream -> RESP of XINFO STREAM
+	groups   map[string]string // stream -> RESP of XINFO GROUPS
+	push     []string          // payloads sent to a pattern subscriber
 }
 
 func newServer(t *testing.T) *fakeServer {
@@ -152,6 +157,61 @@ func (s *fakeServer) serve(c net.Conn) {
 			_, _ = io.WriteString(c, fmt.Sprintf("*%d\r\n", len(slow))+strings.Join(slow, ""))
 		case cmd == "CLIENT" && strings.EqualFold(args[1], "LIST"):
 			_, _ = io.WriteString(c, bulk(clients))
+		case cmd == "PUBSUB" && strings.EqualFold(args[1], "CHANNELS"):
+			s.mu.Lock()
+			var names []string
+			for k := range s.channels {
+				names = append(names, k)
+			}
+			s.mu.Unlock()
+			out := fmt.Sprintf("*%d\r\n", len(names))
+			for _, n := range names {
+				out += bulk(n)
+			}
+			_, _ = io.WriteString(c, out)
+		case cmd == "PUBSUB" && strings.EqualFold(args[1], "NUMSUB"):
+			out := fmt.Sprintf("*%d\r\n", (len(args)-2)*2)
+			s.mu.Lock()
+			for _, n := range args[2:] {
+				out += bulk(n) + fmt.Sprintf(":%d\r\n", s.channels[n])
+			}
+			s.mu.Unlock()
+			_, _ = io.WriteString(c, out)
+		case cmd == "SCAN":
+			s.mu.Lock()
+			var names []string
+			for k := range s.streams {
+				names = append(names, k)
+			}
+			s.mu.Unlock()
+			out := "*2\r\n" + bulk("0") + fmt.Sprintf("*%d\r\n", len(names))
+			for _, n := range names {
+				out += bulk(n)
+			}
+			_, _ = io.WriteString(c, out)
+		case cmd == "XINFO":
+			s.mu.Lock()
+			body, ok := s.streams[args[2]], true
+			if strings.EqualFold(args[1], "GROUPS") {
+				body = s.groups[args[2]]
+			}
+			s.mu.Unlock()
+			if !ok || body == "" {
+				_, _ = io.WriteString(c, "-ERR no such key\r\n")
+				break
+			}
+			_, _ = io.WriteString(c, body)
+		case cmd == "PSUBSCRIBE":
+			for i, pat := range args[1:] {
+				_, _ = io.WriteString(c, "*3\r\n"+bulk("psubscribe")+bulk(pat)+fmt.Sprintf(":%d\r\n", i+1))
+			}
+			s.mu.Lock()
+			msgs := s.push
+			s.mu.Unlock()
+			for _, m := range msgs {
+				_, _ = io.WriteString(c, "*4\r\n"+bulk("pmessage")+bulk(args[1])+bulk("orders.new")+bulk(m))
+			}
+			select {} // stay subscribed; the connection ends with the test
 		default:
 			_, _ = io.WriteString(c, "-ERR unknown command\r\n")
 		}
@@ -515,3 +575,113 @@ func TestEveryWidgetHasAnIDAndType(t *testing.T) {
 }
 
 func writeFile(p, s string) error { return os.WriteFile(p, []byte(s), 0o600) }
+
+func TestChannelsTable(t *testing.T) {
+	s := newServer(t)
+	s.setInfo(infoWith("", ""))
+	s.mu.Lock()
+	s.channels = map[string]int{"orders.new": 4, "chat": 12, "idle": 1}
+	s.mu.Unlock()
+	_, rec := start(t, s, nil, idChannels)
+	eventually(t, func() bool { return rec.last(idChannels) != nil }, "channels")
+	td := rec.last(idChannels).(module.TableData)
+	if len(td.Rows) != 3 || td.Rows[0][0].Text != "chat" || td.Rows[0][1].Text != "12" || td.Rows[2][0].Text != "idle" {
+		t.Errorf("most subscribed first: %+v", td.Rows)
+	}
+}
+
+func TestPublishRate(t *testing.T) {
+	s := newServer(t)
+	s.setInfo(infoWith("# Errorstats", "cmdstat_publish:calls=100,usec=1,usec_per_call=0.01,rejected_calls=0,failed_calls=0\n# Errorstats"))
+	_, rec := start(t, s, nil, idPublish)
+	time.Sleep(100 * time.Millisecond)
+	s.setInfo(strings.NewReplacer("calls=100,usec=1", "calls=400,usec=1", "total_commands_processed:1000", "total_commands_processed:1500").Replace(
+		infoWith("# Errorstats", "cmdstat_publish:calls=100,usec=1,usec_per_call=0.01,rejected_calls=0,failed_calls=0\n# Errorstats")))
+	eventually(t, func() bool { return rec.last(idPublish) != nil }, "publish rate")
+	if r := rec.last(idPublish).(module.SparklineData); r.Point < 100 {
+		t.Errorf("300 publishes in about half a second: %v", r.Point)
+	}
+}
+
+func TestStreamsAndGroups(t *testing.T) {
+	s := newServer(t)
+	s.setInfo(infoWith("", ""))
+	last := fmt.Sprintf("%d-0", time.Now().Add(-2*time.Minute).UnixMilli())
+	s.mu.Lock()
+	s.streams = map[string]string{"jobs": "*8\r\n" + bulk("length") + ":42\r\n" + bulk("last-generated-id") + bulk(last) + bulk("groups") + ":1\r\n" +
+		bulk("first-entry") + "*2\r\n" + bulk("1-0") + "*0\r\n"}
+	s.groups = map[string]string{"jobs": "*1\r\n*12\r\n" + bulk("name") + bulk("workers") + bulk("consumers") + ":3\r\n" + bulk("pending") + ":2500\r\n" +
+		bulk("last-delivered-id") + bulk("40-0") + bulk("entries-read") + ":40\r\n" + bulk("lag") + ":2\r\n"}
+	s.mu.Unlock()
+	_, rec := start(t, s, nil, idStreams, idConsumers)
+	eventually(t, func() bool { return rec.last(idConsumers) != nil }, "streams")
+	st := rec.last(idStreams).(module.TableData)
+	if st.Rows[0][0].Text != "jobs" || st.Rows[0][1].Text != "42" || st.Rows[0][2].Text != "1" || st.Rows[0][5].Text != "2m 0s ago" {
+		t.Errorf("streams = %+v", st.Rows)
+	}
+	cg := rec.last(idConsumers).(module.TableData)
+	if cg.Rows[0][1].Text != "workers" || cg.Rows[0][2].Text != "3" || cg.Rows[0][3].Severity != module.SevWarn || cg.Rows[0][4].Text != "2" {
+		t.Errorf("groups = %+v", cg.Rows)
+	}
+}
+
+func TestMessagesNeedPatterns(t *testing.T) {
+	s := newServer(t)
+	s.setInfo(infoWith("", ""))
+	_, rec := start(t, s, nil, idMessages)
+	eventually(t, func() bool { return rec.last(idMessages) != nil }, "hint")
+	if l := rec.last(idMessages).(module.LogLine); !strings.Contains(l.Text, "pubsub_patterns") {
+		t.Errorf("without patterns the widget says how to choose: %q", l.Text)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.commands {
+		if strings.HasPrefix(c, "PSUBSCRIBE") {
+			t.Error("must not subscribe unless asked")
+		}
+	}
+}
+
+func TestMessagesFollowChosenPatterns(t *testing.T) {
+	s := newServer(t)
+	s.setInfo(infoWith("", ""))
+	s.mu.Lock()
+	s.push = []string{"{\"id\": 7,\n \"total\": 12}", "second"}
+	s.mu.Unlock()
+	_, rec := start(t, s, module.Config{"pubsub_patterns": []any{"orders.*", "chat"}}, idMessages)
+	eventually(t, func() bool { return len(rec.all(idMessages)) >= 3 }, "messages")
+	var got []module.LogLine
+	for _, d := range rec.all(idMessages) {
+		got = append(got, d.(module.LogLine))
+	}
+	if !strings.Contains(got[0].Text, "orders.*, chat") {
+		t.Errorf("says what it watches: %q", got[0].Text)
+	}
+	if got[1].Source != "orders.new" || got[1].Text != "{\"id\": 7, \"total\": 12}" {
+		t.Errorf("channel as source, whitespace folded: %+v", got[1])
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	named := false
+	for _, c := range s.commands {
+		if c == "PSUBSCRIBE orders.* chat" {
+			named = true
+		}
+	}
+	if !named {
+		t.Errorf("subscribes to every pattern: %v", s.commands)
+	}
+}
+
+func TestMessagesRedacted(t *testing.T) {
+	s := newServer(t)
+	s.setInfo(infoWith("", ""))
+	s.mu.Lock()
+	s.push = []string{"secret-token-123"}
+	s.mu.Unlock()
+	_, rec := start(t, s, module.Config{"pubsub_patterns": []any{"*"}, "pubsub_redact": true}, idMessages)
+	eventually(t, func() bool { return len(rec.all(idMessages)) >= 2 }, "message")
+	if l := rec.all(idMessages)[1].(module.LogLine); strings.Contains(l.Text, "secret") || l.Text != "16 bytes" {
+		t.Errorf("pubsub_redact shows only the size: %q", l.Text)
+	}
+}

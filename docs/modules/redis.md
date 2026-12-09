@@ -31,6 +31,11 @@ command each, so they are asked for only when shown).
 | `redis.persistence` | stat | last save, changes since, background save status, append-only file |
 | `redis.replication` | stat | role, replicas and their lag, or the link to the primary |
 | `redis.errors` | table | error replies by kind |
+| `redis.channels` | table | active pub/sub channels with their subscribers (most subscribed first) |
+| `redis.publish` | sparkline | `PUBLISH` calls per second |
+| `redis.messages` | logstream | the live messages on the patterns you choose (below) |
+| `redis.streams` | table | streams: length, consumer groups, first and last id, age of the last entry |
+| `redis.consumers` | table | consumer groups: consumers, pending, lag, last delivered id |
 
 The `dev` and `prod` presets have a `cache` page with the first group.
 
@@ -54,12 +59,44 @@ modules:
     commands_limit: 15            # rows in the busiest-commands table
 ```
 
+    pubsub_patterns: []           # what redis.messages shows, see below
+    pubsub_redact: false          # messages: show only the size, not the content
+    streams: []                   # stream keys to show; empty = find them with SCAN
+
 `addr` defaults to the socket detection found, else `127.0.0.1:6379`.
+
+## Pub/sub messages
+
+`redis.channels` and `redis.publish` only read counters: who listens where and how many messages are
+published. To see the messages themselves stacktop has to subscribe, and that is **your decision**: it
+does nothing until you list what to watch.
+
+```yaml
+modules:
+  redis:
+    pubsub_patterns: ["orders.*", "notifications"]   # glob patterns, as in PSUBSCRIBE
+    # pubsub_patterns: ["*"]                          # everything
+```
+
+- It opens one extra connection (named `stacktop-subscriber`) and uses `PSUBSCRIBE`. Nothing is published
+  and no data is changed, but the server sends us every matching message, so on a very busy channel
+  `*` costs bandwidth and CPU on both sides.
+- At most 200 messages a second are shown; the rest are counted (`… N messages not shown`).
+- Message content goes through stacktop's secret masking and is cut at 300 characters. `pubsub_redact:
+  true` shows only the channel and the size.
+- Without `pubsub_patterns` the widget says how to choose and subscribes to nothing.
+
+## Streams
+
+`redis.streams` and `redis.consumers` list streams (Redis 5+) with the consumer groups of each:
+pending entries (yellow above 1000) and, on Redis 7, the lag. Streams are found with `SCAN … TYPE stream`
+(Redis 6+), bounded to a few thousand keys and repeated every 10 s. On a large keyspace or an older server
+name them: `streams: ["jobs", "audit"]`.
 
 ## Access
 
 Plain Redis needs nothing. With a password stacktop logs in with `AUTH`; the account only needs
-permission for `INFO`, `SLOWLOG` and `CLIENT` (Redis ACL: `+info +slowlog +client|list +client|setname`).
+permission for `INFO`, `SLOWLOG`, `CLIENT`, `PUBSUB`, `SCAN` and `XINFO` (Redis ACL: `+info +slowlog +client|list +client|setname +pubsub +scan +xinfo +psubscribe`).
 Without them the widget says what was refused instead of staying empty.
 
 ## Privacy

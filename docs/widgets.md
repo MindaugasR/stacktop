@@ -85,6 +85,11 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `redis.memory.info` | stat | Used, resident and peak memory, fragmentation, maxmemory and eviction policy |  |
 | `redis.persistence` | stat | Last save, changes since, background save status, append-only file |  |
 | `redis.replication` | stat | Role, replicas and their lag, or the link to the primary |  |
+| `redis.channels` | table | Active channels and how many clients subscribe to each |  |
+| `redis.publish` | sparkline | PUBLISH calls per second over time |  |
+| `redis.messages` | logstream | Live messages on the patterns you choose with modules.redis.pubsub_patterns ("*" shows all) |  |
+| `redis.streams` | table | Streams: length, consumer groups, first and last entry |  |
+| `redis.consumers` | table | Stream consumer groups: consumers, pending entries, lag, last delivered id |  |
 | `redis.errors` | table | Error replies sent to clients by kind (since start) |  |
 
 ## system

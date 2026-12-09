@@ -16,9 +16,16 @@ pages:
       - widgets: [redis.memory.info, redis.persistence, redis.replication]
       - widgets: [redis.hitrate, redis.network, redis.cpu]
       - widgets: [redis.errors]
+  - name: pub/sub and streams
+    rows:
+      - widgets: [redis.channels, redis.publish]
+      - widgets: [redis.messages]
+      - widgets: [redis.streams, redis.consumers]
 
 modules:
   redis:
     addr: 127.0.0.1:6379
     password_file: /home/you/.config/stacktop/redis.pass
     interval: 2s
+    # live pub/sub messages are opt-in: you choose what to watch ("*" = everything)
+    pubsub_patterns: ["*"]

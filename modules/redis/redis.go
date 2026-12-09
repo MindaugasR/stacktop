@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -36,6 +37,11 @@ const (
 	idPersistence = "redis.persistence"
 	idReplication = "redis.replication"
 	idErrors      = "redis.errors"
+	idChannels    = "redis.channels"
+	idPublish     = "redis.publish"
+	idMessages    = "redis.messages"
+	idStreams     = "redis.streams"
+	idConsumers   = "redis.consumers"
 
 	defaultInterval = 2 * time.Second
 	minInterval     = 500 * time.Millisecond
@@ -79,6 +85,11 @@ func (*Module) Widgets() []module.WidgetSpec {
 		{ID: idMemoryInfo, Title: "memory details", Type: module.Stat, Description: "Used, resident and peak memory, fragmentation, maxmemory and eviction policy"},
 		{ID: idPersistence, Title: "persistence", Type: module.Stat, Description: "Last save, changes since, background save status, append-only file"},
 		{ID: idReplication, Title: "replication", Type: module.Stat, Description: "Role, replicas and their lag, or the link to the primary"},
+		{ID: idChannels, Title: "pub/sub channels", Type: module.Table, Description: "Active channels and how many clients subscribe to each"},
+		{ID: idPublish, Title: "published/s", Type: module.Sparkline, Description: "PUBLISH calls per second over time"},
+		{ID: idMessages, Title: "pub/sub messages", Type: module.LogStream, Description: "Live messages on the patterns you choose with modules.redis.pubsub_patterns (\"*\" shows all)"},
+		{ID: idStreams, Title: "streams", Type: module.Table, Description: "Streams: length, consumer groups, first and last entry"},
+		{ID: idConsumers, Title: "consumer groups", Type: module.Table, Description: "Stream consumer groups: consumers, pending entries, lag, last delivered id"},
 		{ID: idErrors, Title: "error replies", Type: module.Table, Description: "Error replies sent to clients by kind (since start)"},
 	}
 }
@@ -116,6 +127,9 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 	}
 	ctx, m.cancel = context.WithCancel(ctx)
 	m.rt = rt
+	if slices.Contains(rt.Widgets, idMessages) {
+		m.startMessages(ctx, m.settings())
+	}
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -234,6 +248,10 @@ type poller struct {
 	prev     *sample
 	slowSeen int64
 	slowInit bool
+
+	streamNames []string
+	streamsAt   time.Time
+	prevPublish *float64
 }
 
 func (p *poller) drop() {
@@ -298,6 +316,12 @@ func (p *poller) poll(ctx context.Context) error {
 	if p.want(idClientList) {
 		p.pollClients()
 	}
+	if p.want(idChannels) {
+		p.pollChannels(in)
+	}
+	if p.want(idStreams) || p.want(idConsumers) {
+		p.pollStreams()
+	}
 	return nil
 }
 
@@ -305,10 +329,10 @@ func (p *poller) emitInfo(in info, now time.Time) {
 	cur := &sample{at: now, cmds: in.num("total_commands_processed"), hits: in.num("keyspace_hits"), misses: in.num("keyspace_misses"),
 		netIn: in.num("total_net_input_bytes"), netOut: in.num("total_net_output_bytes"),
 		cpu: in.num("used_cpu_sys") + in.num("used_cpu_user")}
-	var ops, hit, netRate, cpu float64
+	var ops, hit, netRate, cpu, dt float64
 	var haveRates, haveHit bool
 	if pv := p.prev; pv != nil {
-		if dt := now.Sub(pv.at).Seconds(); dt > 0 && cur.cmds >= pv.cmds {
+		if dt = now.Sub(pv.at).Seconds(); dt > 0 && cur.cmds >= pv.cmds {
 			haveRates = true
 			ops = (cur.cmds - pv.cmds) / dt
 			netRate = (cur.netIn - pv.netIn + cur.netOut - pv.netOut) / dt
@@ -336,6 +360,12 @@ func (p *poller) emitInfo(in info, now time.Time) {
 		p.emit(idHitRate, module.SparklineData{Label: fmt.Sprintf("%.0f%% hits", hit), Point: hit, Unit: "%"})
 	}
 
+	pub := publishCalls(in)
+	if haveRates && p.prevPublish != nil && pub >= *p.prevPublish {
+		r := (pub - *p.prevPublish) / dt
+		p.emit(idPublish, module.SparklineData{Label: fmtCount(r) + " msg/s", Point: r, Unit: "msg/s"})
+	}
+	p.prevPublish = &pub
 	p.emit(idStats, p.stats(in, ops, hit, haveRates, haveHit, used, maxmem))
 	p.emit(idKeys, keyspaceTable(in))
 	p.emit(idCommands, commandsTable(in, p.s.commandsKeep))
@@ -388,6 +418,7 @@ func (p *poller) stats(in info, ops, hit float64, haveRates, haveHit bool, used,
 		{Key: "hit rate", Value: hit0},
 		{Key: "memory", Value: mem, Severity: memSev},
 		{Key: "keys", Value: fmtCount(float64(in.totalKeys()))},
+		{Key: "pub/sub", Value: fmt.Sprintf("%d channels, %d patterns", in.int("pubsub_channels"), in.int("pubsub_patterns"))},
 		{Key: "evicted", Value: fmtCount(in.num("evicted_keys")), Severity: sevIf(in.num("evicted_keys") > 0, module.SevWarn)},
 		{Key: "expired", Value: fmtCount(in.num("expired_keys"))},
 		{Key: "rejected", Value: fmtCount(in.num("rejected_connections")), Severity: sevIf(in.num("rejected_connections") > 0, module.SevError)},

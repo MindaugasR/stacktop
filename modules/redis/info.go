@@ -186,3 +186,14 @@ func fmtCount(v float64) string {
 	}
 	return fmt.Sprintf("%.0f", v)
 }
+
+// publishCalls counts PUBLISH and SPUBLISH calls since the server started.
+func publishCalls(in info) float64 {
+	var n float64
+	for _, c := range in.commandStats() {
+		if c.name == "publish" || c.name == "spublish" {
+			n += c.calls
+		}
+	}
+	return n
+}
