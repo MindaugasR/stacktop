@@ -722,3 +722,30 @@ func TestTopFedFromAccessLog(t *testing.T) {
 		return ok && len(td.Rows) == 1 && td.Rows[0][0].Text == "GET /a/{id}"
 	}, "own status polls hidden, ids folded")
 }
+
+func TestCPUPercent(t *testing.T) {
+	now := time.Now()
+	st := &state{m: &Module{rt: module.Runtime{Services: fakeClockServices{now: &now}}}}
+	procs := map[int]module.Process{1: {PID: 1, UTime: 100, STime: 0}, 2: {PID: 2, UTime: 50}}
+	if _, ok := st.cpuPercent(procs); ok {
+		t.Error("the first sample has nothing to compare with")
+	}
+	now = now.Add(2 * time.Second)
+	// pid 1 used 1s of CPU in 2s (50% of a core), pid 2 exited, pid 3 is new: only pid 1 counts
+	procs = map[int]module.Process{1: {PID: 1, UTime: 150, STime: 50}, 3: {PID: 3, UTime: 999}}
+	v, ok := st.cpuPercent(procs)
+	if !ok || v < 49.9 || v > 50.1 {
+		t.Errorf("want 50%%, got %v (%v)", v, ok)
+	}
+}
+
+type fakeClockServices struct {
+	module.Services
+	now *time.Time
+}
+
+func (f fakeClockServices) Clock() module.Clock { return clockFunc(func() time.Time { return *f.now }) }
+
+type clockFunc func() time.Time
+
+func (c clockFunc) Now() time.Time { return c() }

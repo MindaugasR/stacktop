@@ -34,6 +34,8 @@ const (
 	idActiveG = "phpfpm.active"
 	idRateG   = "phpfpm.rate"
 	idQueueG  = "phpfpm.queue"
+	idMemG    = "phpfpm.memory"
+	idCPUG    = "phpfpm.cpu"
 	ctlPool   = "pool"
 
 	defaultInterval = 2 * time.Second
@@ -81,6 +83,8 @@ func (*Module) Widgets() []module.WidgetSpec {
 		{ID: idPools, Title: "php-fpm pools", Type: module.Table, Description: "Every pool at once: workers, queue, requests/s, slow, memory"},
 		{ID: idActiveG, Title: "active workers", Type: module.Sparkline, Description: "Busy workers over time", DefaultIn: def},
 		{ID: idRateG, Title: "requests/s", Type: module.Sparkline, Description: "Requests per second over time", DefaultIn: def},
+		{ID: idMemG, Title: "php memory", Type: module.Sparkline, Description: "Resident memory (RSS) of the pool's workers over time"},
+		{ID: idCPUG, Title: "php cpu", Type: module.Sparkline, Description: "CPU used by the pool's workers over time (100% = one core)"},
 		{ID: idQueueG, Title: "listen queue", Type: module.Sparkline, Description: "Requests waiting for a worker over time"},
 		{ID: idErrors, Title: "error log", Type: module.LogStream, Description: "php-fpm and PHP errors", DefaultIn: def},
 	}
@@ -315,6 +319,8 @@ type state struct {
 	graph   string
 	top     topAgg
 	topPath string
+	cpuPrev map[int]uint64
+	cpuAt   time.Time
 }
 
 // poolResult is one pool's answer in one tick.
@@ -368,12 +374,14 @@ func (s *state) tick(ctx context.Context, sel pool) error {
 func (s *state) emitSelected(p pool, r *poolResult) {
 	st := r.st
 	if s.graph != p.Label {
-		for _, id := range []string{idActiveG, idRateG, idQueueG} {
+		for _, id := range []string{idActiveG, idRateG, idQueueG, idMemG, idCPUG} {
 			s.m.rt.Emit.Clear(id)
 		}
 		s.graph = p.Label
+		s.cpuPrev = nil
 	}
-	rss := s.rss(st.Processes)
+	procs := s.procs(st.Processes)
+	rss := rssOf(procs)
 	s.m.rt.Emit.Emit(idPool, module.StatData{Items: poolItems(st, p, r.rate, r.slowUp, rss)})
 	if s.visible(idWorkers) {
 		s.m.rt.Emit.Emit(idWorkers, workerTable(withoutStatusPolls(st.Processes, p.StatusPath), rss))
@@ -386,6 +394,18 @@ func (s *state) emitSelected(p pool, r *poolResult) {
 	}
 	if s.visible(idRateG) && r.hasRate {
 		s.m.rt.Emit.Emit(idRateG, module.SparklineData{Label: "req/s", Point: r.rate, Unit: "/s"})
+	}
+	if s.visible(idMemG) {
+		var sum uint64
+		for _, v := range rss {
+			sum += v
+		}
+		s.m.rt.Emit.Emit(idMemG, module.SparklineData{Label: "rss", Point: float64(sum), Unit: "B"})
+	}
+	if s.visible(idCPUG) {
+		if v, ok := s.cpuPercent(procs); ok {
+			s.m.rt.Emit.Emit(idCPUG, module.SparklineData{Label: "cpu", Point: v, Unit: "%"})
+		}
 	}
 	if s.visible(idTop) {
 		s.m.rt.Emit.Emit(idTop, s.top.table(s.m.rt.Services.Clock().Now()))
@@ -437,9 +457,9 @@ func (s *state) fetch(ctx context.Context, p pool) (fpmStatus, error) {
 	return st, nil
 }
 
-// rss maps worker pid to its resident memory, read from /proc. The status
-// page only knows the memory of the last request, which is often 0.
-func (s *state) rss(ps []proc) map[int]uint64 {
+// procs reads the workers' /proc entries, keyed by pid. The status page only
+// knows the memory and CPU of the last request, which is often 0.
+func (s *state) procs(ps []proc) map[int]module.Process {
 	if len(ps) == 0 {
 		return nil
 	}
@@ -451,14 +471,50 @@ func (s *state) rss(ps []proc) map[int]uint64 {
 	if err != nil {
 		return nil
 	}
-	out := map[int]uint64{}
-	page := uint64(os.Getpagesize())
+	out := map[int]module.Process{}
 	for _, pr := range all {
 		if want[pr.PID] {
-			out[pr.PID] = pr.RSSPages * page
+			out[pr.PID] = pr
 		}
 	}
 	return out
+}
+
+// rssOf maps pid to resident bytes.
+func rssOf(procs map[int]module.Process) map[int]uint64 {
+	out := make(map[int]uint64, len(procs))
+	page := uint64(os.Getpagesize())
+	for pid, pr := range procs {
+		out[pid] = pr.RSSPages * page
+	}
+	return out
+}
+
+func (s *state) rss(ps []proc) map[int]uint64 { return rssOf(s.procs(ps)) }
+
+// userHz is the unit of /proc CPU times; 100 on every mainstream Linux.
+const userHz = 100
+
+// cpuPercent is the CPU the pool's workers used since the previous call, 100
+// meaning one full core. Only workers seen both times count, so a worker that
+// exits between polls costs a little accuracy rather than a spike.
+func (s *state) cpuPercent(procs map[int]module.Process) (float64, bool) {
+	now := s.m.rt.Services.Clock().Now()
+	prev, prevAt := s.cpuPrev, s.cpuAt
+	s.cpuPrev, s.cpuAt = make(map[int]uint64, len(procs)), now
+	var ticks uint64
+	for pid, pr := range procs {
+		cur := pr.UTime + pr.STime
+		s.cpuPrev[pid] = cur
+		if before, ok := prev[pid]; ok && cur >= before {
+			ticks += cur - before
+		}
+	}
+	dt := now.Sub(prevAt).Seconds()
+	if prev == nil || dt <= 0 {
+		return 0, false
+	}
+	return float64(ticks) / userHz / dt * 100, true
 }
 
 func (s *state) poolRow(_ context.Context, p pool, r *poolResult) []module.Cell {
