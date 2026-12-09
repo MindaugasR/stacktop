@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,6 +27,15 @@ const (
 	idThreads = "mysql.threads"
 	idSlow    = "mysql.slow"
 	idDigest  = "mysql.digest"
+	idErrors  = "mysql.errors"
+	idInnoDB  = "mysql.innodb"
+	idCmds    = "mysql.commands"
+	idTraffic = "mysql.traffic"
+	idMem     = "mysql.memory"
+	idCPU     = "mysql.cpu"
+	idRepl    = "mysql.replication"
+	idLocks   = "mysql.locks"
+	idSizes   = "mysql.sizes"
 
 	defaultInterval = 2 * time.Second
 	minInterval     = 500 * time.Millisecond
@@ -57,12 +65,21 @@ func (*Module) Name() string { return "mysql" }
 func (*Module) Widgets() []module.WidgetSpec {
 	def := []string{"prod", "dev"}
 	return []module.WidgetSpec{
-		{ID: idStats, Title: "mysql", Type: module.Stat, Description: "Queries/s, threads, connections, slow queries, buffer pool hit rate", DefaultIn: def,
-			Detail: []string{idQueries, idSlow, idDigest}},
+		{ID: idStats, Title: "mysql", Type: module.Stat, Description: "Queries/s, threads, connections, slow queries, table cache", DefaultIn: def,
+			Detail: []string{idQueries, idSlow, idErrors, idLocks, idDigest}},
 		{ID: idQueries, Title: "running queries", Type: module.Table, Description: "What the server is executing right now, longest first", DefaultIn: def},
 		{ID: idQPS, Title: "queries/s", Type: module.Sparkline, Description: "Statements per second over time", DefaultIn: def},
 		{ID: idThreads, Title: "running threads", Type: module.Sparkline, Description: "Threads executing a statement over time"},
-		{ID: idSlow, Title: "slow queries", Type: module.LogStream, Description: "The slow query log (when the server has it on)", DefaultIn: []string{"dev"}},
+		{ID: idTraffic, Title: "network traffic", Type: module.Sparkline, Description: "Bytes received plus sent per second"},
+		{ID: idMem, Title: "mysql memory", Type: module.Sparkline, Description: "Resident memory of mysqld; the memory the server accounts for when it runs elsewhere"},
+		{ID: idCPU, Title: "mysql cpu", Type: module.Sparkline, Description: "CPU used by mysqld (100% = one core); only when mysqld runs on this machine"},
+		{ID: idInnoDB, Title: "innodb", Type: module.Stat, Description: "Buffer pool size, fill, dirty pages, hit rate, row operations, row locks"},
+		{ID: idCmds, Title: "commands", Type: module.Stat, Description: "Selects, inserts, updates, deletes, transactions per second; full scans and temp tables"},
+		{ID: idSlow, Title: "slow queries", Type: module.LogStream, Description: "The slow query log, from its file or from mysql.slow_log", DefaultIn: def},
+		{ID: idErrors, Title: "error log", Type: module.LogStream, Description: "The server error log, from its file or performance_schema.error_log", DefaultIn: def},
+		{ID: idLocks, Title: "lock waits", Type: module.Table, Description: "Transactions waiting for a row lock and who blocks them (sys schema)"},
+		{ID: idRepl, Title: "replication", Type: module.Stat, Description: "Replica threads and lag; says so when this is not a replica"},
+		{ID: idSizes, Title: "biggest tables", Type: module.Table, Description: "Tables by data plus index size (refreshed every minute)"},
 		{ID: idDigest, Title: "top statements", Type: module.Table, Description: "Statements by total time since server start (needs performance_schema)"},
 	}
 }
@@ -187,7 +204,16 @@ type session struct {
 	prev    map[string]float64
 	prevAt  time.Time
 	slow    *slowFollower
+	errlog  *slowFollower
 	lastDig time.Time
+
+	slowTable, errTable bool   // the log comes from SQL, not a file
+	slowAfter, errAfter string // paging cursors of those
+	lastSizes, lastRepl time.Time
+	lastTracked         time.Time
+	tracked             uint64
+	cpuPrev             map[int]uint64
+	cpuAt               time.Time
 }
 
 func (m *Module) run(ctx context.Context, c conn, every time.Duration) {
@@ -225,12 +251,19 @@ func (s *session) drop() {
 		s.d = nil
 	}
 	s.prev, s.vars = nil, nil
+	s.slowTable, s.errTable = false, false
+	s.slow.stop()
+	s.slow = nil
+	s.errlog.stop()
+	s.errlog = nil
 }
 
 func (s *session) close() {
 	s.drop()
 	s.slow.stop()
 	s.slow = nil
+	s.errlog.stop()
+	s.errlog = nil
 }
 
 func (s *session) poll(ctx context.Context, c conn) error {
@@ -244,12 +277,12 @@ func (s *session) poll(ctx context.Context, c conn) error {
 		s.d = d
 	}
 	if s.vars == nil {
-		v, err := s.d.Variables(qctx, "version", "version_comment", "max_connections", "slow_query_log", "slow_query_log_file", "long_query_time", "datadir", "performance_schema")
+		v, err := s.d.Variables(qctx, "version", "version_comment", "max_connections", "slow_query_log", "slow_query_log_file", "long_query_time", "datadir", "performance_schema", "log_output", "log_error", "innodb_buffer_pool_size", "table_open_cache")
 		if err != nil {
 			return err
 		}
 		s.vars = v
-		s.startSlow(ctx)
+		s.startLogs(ctx)
 	}
 	st, err := s.d.Status(qctx)
 	if err != nil {
@@ -276,104 +309,15 @@ func (s *session) poll(ctx context.Context, c conn) error {
 			s.m.rt.Emit.Emit(idDigest, digestTable(ds))
 		}
 	}
+	s.pollExtras(qctx)
 	return nil
-}
-
-// startSlow follows the slow log if the server has it on and we can read it.
-func (s *session) startSlow(ctx context.Context) {
-	if !s.m.visible(idSlow) || s.slow != nil {
-		return
-	}
-	on := strings.EqualFold(s.vars["slow_query_log"], "ON") || s.vars["slow_query_log"] == "1"
-	file := s.vars["slow_query_log_file"]
-	switch {
-	case !on:
-		s.m.rt.Emit.Emit(idSlow, module.LogLine{Level: module.LevelInfo, Text: "the slow query log is off: SET GLOBAL slow_query_log = 'ON' (and long_query_time) to see slow statements here"})
-		s.slow = &slowFollower{cancel: func() {}, done: closed()}
-	case file == "":
-		s.m.rt.Emit.Emit(idSlow, module.LogLine{Level: module.LevelInfo, Text: "the server logs slow queries to a table, not a file; stacktop follows files only"})
-		s.slow = &slowFollower{cancel: func() {}, done: closed()}
-	default:
-		if !path.IsAbs(file) {
-			file = path.Join(s.vars["datadir"], file)
-		}
-		s.slow = s.m.followSlow(ctx, file, s.m.rt.Config.Bool("redact_literals", true))
-	}
 }
 
 func closed() chan struct{} { c := make(chan struct{}); close(c); return c }
 
-// ---- statistics ----
-
 func num(st map[string]string, k string) float64 {
 	f, _ := strconv.ParseFloat(st[k], 64)
 	return f
-}
-
-func (s *session) emitStats(st map[string]string) {
-	now := s.m.rt.Services.Clock().Now()
-	cur := map[string]float64{}
-	for _, k := range []string{"Questions", "Slow_queries", "Connections", "Aborted_connects", "Aborted_clients",
-		"Innodb_buffer_pool_reads", "Innodb_buffer_pool_read_requests", "Created_tmp_disk_tables"} {
-		cur[k] = num(st, k)
-	}
-	dt := now.Sub(s.prevAt).Seconds()
-	have := s.prev != nil && dt > 0
-	delta := func(k string) float64 {
-		if !have || cur[k] < s.prev[k] {
-			return 0
-		}
-		return cur[k] - s.prev[k]
-	}
-	qps := delta("Questions") / max(dt, 1e-9)
-	s.prev, s.prevAt = cur, now
-
-	connected, running := num(st, "Threads_connected"), num(st, "Threads_running")
-	maxConn, _ := strconv.ParseFloat(s.vars["max_connections"], 64)
-	sev := func(c bool, v module.Severity) module.Severity {
-		if c {
-			return v
-		}
-		return module.SevNone
-	}
-	threads := fmt.Sprintf("%.0f connected, %.0f running", connected, running)
-	connSev := module.SevNone
-	if maxConn > 0 {
-		threads += fmt.Sprintf(" (max %.0f)", maxConn)
-		switch {
-		case connected >= maxConn*0.95:
-			connSev = module.SevError
-		case connected >= maxConn*0.8:
-			connSev = module.SevWarn
-		}
-	}
-	items := []module.KV{
-		{Key: "server", Value: strings.TrimSpace(s.vars["version"] + " " + short(s.vars["version_comment"]))},
-		{Key: "uptime", Value: humanSeconds(num(st, "Uptime"))},
-		{Key: "queries", Value: fmt.Sprintf("%.0f/s  (%.0f total)", qps, cur["Questions"])},
-		{Key: "threads", Value: threads, Severity: connSev},
-		{Key: "connections", Value: fmt.Sprintf("%.1f/s, aborted %.0f", delta("Connections")/max(dt, 1e-9), cur["Aborted_connects"]),
-			Severity: sev(delta("Aborted_connects") > 0, module.SevWarn)},
-		{Key: "slow queries", Value: fmt.Sprintf("%.0f  (long_query_time %ss)", cur["Slow_queries"], s.vars["long_query_time"]),
-			Severity: sev(delta("Slow_queries") > 0, module.SevWarn)},
-	}
-	if req := delta("Innodb_buffer_pool_read_requests"); req > 0 {
-		hit := 100 * (1 - delta("Innodb_buffer_pool_reads")/req)
-		items = append(items, module.KV{Key: "buffer pool hit", Value: fmt.Sprintf("%.1f%%", hit), Severity: sev(hit < 95, module.SevWarn)})
-	}
-	if tmp := delta("Created_tmp_disk_tables"); tmp > 0 {
-		items = append(items, module.KV{Key: "tmp tables on disk", Value: fmt.Sprintf("%.0f in the last poll", tmp), Severity: module.SevWarn})
-	}
-	if w := num(st, "Innodb_row_lock_current_waits"); w > 0 {
-		items = append(items, module.KV{Key: "row lock waits", Value: fmt.Sprintf("%.0f waiting now", w), Severity: module.SevWarn})
-	}
-	s.m.rt.Emit.Emit(idStats, module.StatData{Items: items})
-	if have && s.m.visible(idQPS) {
-		s.m.rt.Emit.Emit(idQPS, module.SparklineData{Label: "queries", Point: qps, Unit: "/s"})
-	}
-	if s.m.visible(idThreads) {
-		s.m.rt.Emit.Emit(idThreads, module.SparklineData{Label: "running", Point: running})
-	}
 }
 
 func short(comment string) string {

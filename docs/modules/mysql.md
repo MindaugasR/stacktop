@@ -15,12 +15,23 @@ put the widgets on a page yourself.
 
 | ID | Type | Description | Presets |
 |----|------|-------------|---------|
-| `mysql.stats` | stat | Version, uptime, queries/s, threads vs `max_connections`, connections, slow queries, buffer pool hit rate, tmp tables on disk, row lock waits | prod, dev |
-| `mysql.queries` | table | `information_schema.PROCESSLIST` without sleeping connections, longest first; >5 s warn, >30 s error | prod, dev |
-| `mysql.qps` | sparkline | Statements per second over time | prod, dev |
-| `mysql.threads` | sparkline | Running threads over time | - |
-| `mysql.slow` | logstream | The slow query log: time, user@schema, rows sent/examined, SQL | dev |
-| `mysql.digest` | table | Statements by total time since start, from `performance_schema` (refreshed every 10 s) | zoom |
+| `mysql.stats` | stat | Version, uptime, queries/s, threads vs `max_connections`, connections, slow queries, table cache | prod, dev |
+| `mysql.queries` | table | Running statements (`information_schema.PROCESSLIST`, no sleeping connections), longest first; >5 s warn, >30 s error | prod, dev |
+| `mysql.qps` | sparkline | Statements per second | prod, dev |
+| `mysql.slow` | logstream | Slow queries: time, user@schema, rows sent/examined, SQL | prod, dev |
+| `mysql.errors` | logstream | Server error log | prod, dev |
+| `mysql.threads` | sparkline | Running threads | - |
+| `mysql.traffic` | sparkline | Bytes received + sent per second | - |
+| `mysql.memory` | sparkline | Resident memory of `mysqld`; when it runs elsewhere, the memory the server accounts for (`performance_schema`) | - |
+| `mysql.cpu` | sparkline | CPU of `mysqld` (100% = one core). Only when `mysqld` runs on this machine | - |
+| `mysql.innodb` | stat | Buffer pool size/fill/dirty, hit rate, row operations/s, disk i/o, row locks, deadlocks | - |
+| `mysql.commands` | stat | select/insert/update/delete/transactions per second, full scans, joins without index, temp tables, sorts | - |
+| `mysql.locks` | table | Transactions waiting for a row lock, and the one blocking them (with both queries) | zoom |
+| `mysql.replication` | stat | Replica threads, lag, last error; "not a replica" otherwise | - |
+| `mysql.sizes` | table | Biggest tables by data + index (refreshed every minute) | - |
+| `mysql.digest` | table | Statements by total time since server start (`performance_schema`, refreshed every 10 s) | zoom |
+
+Only widgets that are on screen cost queries.
 
 ## Logging in
 
@@ -45,15 +56,25 @@ Passwords are never shown in messages or logs.
 
 ```sql
 CREATE USER 'stacktop'@'localhost' IDENTIFIED BY '…';
-GRANT PROCESS ON *.* TO 'stacktop'@'localhost';                  -- see every user's queries
-GRANT SELECT ON performance_schema.* TO 'stacktop'@'localhost';  -- top statements
+GRANT PROCESS, REPLICATION CLIENT ON *.* TO 'stacktop'@'localhost';  -- all queries, lock waits, replica status
+GRANT SELECT ON performance_schema.* TO 'stacktop'@'localhost';       -- top statements, error log, lock waits, memory
+GRANT SELECT ON mysql.slow_log TO 'stacktop'@'localhost';             -- only if log_output includes TABLE
+-- table sizes list only tables the user may see; grant per schema if you want them:
+-- GRANT SELECT ON shop.* TO 'stacktop'@'localhost';
 ```
 
-Without `PROCESS` the query list shows only the stacktop user's own threads.
+Each widget says which privilege it misses.
 
-## Slow log
+## Slow query log and error log
 
-Shown only when the server has `slow_query_log = ON` and logs to a **file**
-(`log_output = FILE`) that your user can read; otherwise the widget says what to
-change. Quoted strings in the SQL are replaced by `'?'` unless
-`redact_literals: false`. Never turn on `general_log` in production for this.
+Both come from the **file** when stacktop can open it, else from **SQL tables**,
+which also works when the server runs in a container or on another host:
+
+- slow queries: `mysql.slow_log`, available when `log_output` includes `TABLE`
+  (`SET GLOBAL log_output = 'TABLE,FILE';`). The log itself must be on:
+  `SET GLOBAL slow_query_log = 'ON'; SET GLOBAL long_query_time = 1;`
+- error log: `performance_schema.error_log` (MySQL 8.0.22+) when `log_error`
+  is `stderr` or unreadable. MariaDB needs a readable file.
+
+Quoted strings in SQL are replaced by `'?'` unless `redact_literals: false`.
+Never turn on `general_log` in production for this.

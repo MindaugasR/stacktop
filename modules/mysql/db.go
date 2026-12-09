@@ -26,7 +26,53 @@ type db interface {
 	// Digests is the statements that took the most total time, from
 	// performance_schema.
 	Digests(ctx context.Context, limit int) ([]digest, error)
+	// SlowTable reads mysql.slow_log (log_output=TABLE): entries after the given
+	// start_time as the server printed it, or the last hour when "".
+	SlowTable(ctx context.Context, after string) ([]slowRow, error)
+	// ErrorTable reads performance_schema.error_log (MySQL 8.0.22+): entries
+	// after the given timestamp, or the latest few when "".
+	ErrorTable(ctx context.Context, after string) ([]errRow, error)
+	// Replication is SHOW REPLICA STATUS as column -> value; empty when this
+	// server is not a replica.
+	Replication(ctx context.Context) (map[string]string, error)
+	// Locks lists transactions waiting for a row lock and who blocks them.
+	Locks(ctx context.Context) ([]lockWait, error)
+	// Sizes lists the biggest tables.
+	Sizes(ctx context.Context, limit int) ([]tableSize, error)
+	// TrackedMemory is the memory the server accounts for (performance_schema).
+	TrackedMemory(ctx context.Context) (uint64, error)
 	Close() error
+}
+
+type slowRow struct {
+	Start     string // as printed by the server, used as the paging cursor
+	UserHost  string
+	DB        string
+	QuerySecs float64
+	Sent      int64
+	Examined  int64
+	SQL       string
+}
+
+type errRow struct {
+	Logged    string
+	Prio      string // System, Error, Warning, Note
+	Subsystem string
+	Data      string
+}
+
+type lockWait struct {
+	AgeSecs       int64
+	WaitingPID    int64
+	WaitingQuery  string
+	BlockingPID   int64
+	BlockingQuery string
+}
+
+type tableSize struct {
+	Schema, Table string
+	Rows          int64
+	Data, Index   int64
 }
 
 type thread struct {
@@ -202,7 +248,7 @@ func (s *sqlDB) Processlist(ctx context.Context) ([]thread, error) {
 }
 
 func (s *sqlDB) Digests(ctx context.Context, limit int) ([]digest, error) {
-	rows, err := s.d.QueryContext(ctx, fmt.Sprintf("SELECT SCHEMA_NAME, DIGEST_TEXT, COUNT_STAR, SUM_TIMER_WAIT, SUM_ROWS_EXAMINED, SUM_ROWS_SENT FROM performance_schema.events_statements_summary_by_digest WHERE DIGEST_TEXT IS NOT NULL ORDER BY SUM_TIMER_WAIT DESC LIMIT %d", limit))
+	rows, err := s.d.QueryContext(ctx, fmt.Sprintf("SELECT SCHEMA_NAME, DIGEST_TEXT, COUNT_STAR, SUM_TIMER_WAIT, SUM_ROWS_EXAMINED, SUM_ROWS_SENT FROM performance_schema.events_statements_summary_by_digest WHERE DIGEST_TEXT IS NOT NULL AND DIGEST_TEXT NOT LIKE 'SHOW GLOBAL %%' AND DIGEST_TEXT NOT LIKE '%%performance_schema%%' AND DIGEST_TEXT NOT LIKE '%%information_schema%%' AND DIGEST_TEXT NOT LIKE '%%slow_log%%' AND DIGEST_TEXT NOT LIKE 'SELECT @@%%' ORDER BY SUM_TIMER_WAIT DESC LIMIT %d", limit))
 	if err != nil {
 		return nil, err
 	}
@@ -227,4 +273,162 @@ func currentUser() string {
 		return u.Username
 	}
 	return ""
+}
+
+func (s *sqlDB) SlowTable(ctx context.Context, after string) ([]slowRow, error) {
+	q := "SELECT CAST(start_time AS CHAR), user_host, db, TIME_TO_SEC(query_time) + MICROSECOND(query_time)/1000000, rows_sent, rows_examined, CAST(sql_text AS CHAR) FROM mysql.slow_log WHERE "
+	var args []any
+	if after == "" {
+		q += "start_time > NOW() - INTERVAL 1 HOUR"
+	} else {
+		q += "start_time > ?"
+		args = append(args, after)
+	}
+	rows, err := s.d.QueryContext(ctx, q+" ORDER BY start_time DESC LIMIT 100", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []slowRow
+	for rows.Next() {
+		var r slowRow
+		var db, sqlText sql.NullString
+		if err := rows.Scan(&r.Start, &r.UserHost, &db, &r.QuerySecs, &r.Sent, &r.Examined, &sqlText); err != nil {
+			return nil, err
+		}
+		r.DB, r.SQL = db.String, sqlText.String
+		out = append(out, r)
+	}
+	// newest first from the server; callers want oldest first
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlDB) ErrorTable(ctx context.Context, after string) ([]errRow, error) {
+	q := "SELECT CAST(LOGGED AS CHAR), PRIO, SUBSYSTEM, DATA FROM performance_schema.error_log"
+	var args []any
+	if after != "" {
+		q += " WHERE LOGGED > ?"
+		args = append(args, after)
+	}
+	rows, err := s.d.QueryContext(ctx, q+" ORDER BY LOGGED DESC LIMIT 40", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []errRow
+	for rows.Next() {
+		var r errRow
+		if err := rows.Scan(&r.Logged, &r.Prio, &r.Subsystem, &r.Data); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlDB) Replication(ctx context.Context) (map[string]string, error) {
+	m, err := s.statusRow(ctx, "SHOW REPLICA STATUS")
+	if err != nil && strings.Contains(err.Error(), "1064") { // before 8.0.22 and MariaDB
+		m, err = s.statusRow(ctx, "SHOW SLAVE STATUS")
+	}
+	return m, err
+}
+
+// statusRow runs a statement that returns one wide row and maps column to value.
+func (s *sqlDB) statusRow(ctx context.Context, q string) (map[string]string, error) {
+	rows, err := s.d.QueryContext(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	if !rows.Next() {
+		return map[string]string{}, rows.Err()
+	}
+	vals := make([]sql.NullString, len(cols))
+	ptrs := make([]any, len(cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	if err := rows.Scan(ptrs...); err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(cols))
+	for i, c := range cols {
+		out[c] = vals[i].String
+	}
+	return out, rows.Err()
+}
+
+// lockQueries: MySQL 8.0 keeps lock waits in performance_schema, 5.7 and
+// MariaDB in information_schema. Both are read directly because the sys
+// views need more privileges (EXECUTE on sys functions) than anything else here.
+var lockQueries = []string{
+	`SELECT TIMESTAMPDIFF(SECOND, r.trx_wait_started, NOW()), r.trx_mysql_thread_id, r.trx_query, b.trx_mysql_thread_id, b.trx_query
+	 FROM performance_schema.data_lock_waits w
+	 JOIN information_schema.innodb_trx r ON r.trx_id = w.REQUESTING_ENGINE_TRANSACTION_ID
+	 JOIN information_schema.innodb_trx b ON b.trx_id = w.BLOCKING_ENGINE_TRANSACTION_ID
+	 ORDER BY 1 DESC LIMIT 30`,
+	`SELECT TIMESTAMPDIFF(SECOND, r.trx_wait_started, NOW()), r.trx_mysql_thread_id, r.trx_query, b.trx_mysql_thread_id, b.trx_query
+	 FROM information_schema.innodb_lock_waits w
+	 JOIN information_schema.innodb_trx r ON r.trx_id = w.requesting_trx_id
+	 JOIN information_schema.innodb_trx b ON b.trx_id = w.blocking_trx_id
+	 ORDER BY 1 DESC LIMIT 30`,
+}
+
+func (s *sqlDB) Locks(ctx context.Context) ([]lockWait, error) {
+	var lastErr error
+	for _, q := range lockQueries {
+		rows, err := s.d.QueryContext(ctx, q)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		defer rows.Close()
+		var out []lockWait
+		for rows.Next() {
+			var l lockWait
+			var age sql.NullInt64
+			var wq, bq sql.NullString
+			if err := rows.Scan(&age, &l.WaitingPID, &wq, &l.BlockingPID, &bq); err != nil {
+				return nil, err
+			}
+			l.AgeSecs, l.WaitingQuery, l.BlockingQuery = age.Int64, wq.String, bq.String
+			out = append(out, l)
+		}
+		return out, rows.Err()
+	}
+	return nil, lastErr
+}
+
+func (s *sqlDB) Sizes(ctx context.Context, limit int) ([]tableSize, error) {
+	rows, err := s.d.QueryContext(ctx, fmt.Sprintf("SELECT TABLE_SCHEMA, TABLE_NAME, COALESCE(TABLE_ROWS,0), COALESCE(DATA_LENGTH,0), COALESCE(INDEX_LENGTH,0) FROM information_schema.TABLES WHERE TABLE_SCHEMA NOT IN ('mysql','sys','information_schema','performance_schema') ORDER BY DATA_LENGTH + INDEX_LENGTH DESC LIMIT %d", limit))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []tableSize
+	for rows.Next() {
+		var t tableSize
+		if err := rows.Scan(&t.Schema, &t.Table, &t.Rows, &t.Data, &t.Index); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlDB) TrackedMemory(ctx context.Context) (uint64, error) {
+	var n sql.NullInt64
+	err := s.d.QueryRowContext(ctx, "SELECT SUM(CURRENT_NUMBER_OF_BYTES_USED) FROM performance_schema.memory_summary_global_by_event_name").Scan(&n)
+	return uint64(max(n.Int64, 0)), err
 }
