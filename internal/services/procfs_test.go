@@ -137,3 +137,20 @@ func TestParsePidStatErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestProcCPUInfo(t *testing.T) {
+	ci, err := newFixtureProc().CPUInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ci.Model != "Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz" || len(ci.MHz) != 4 {
+		t.Fatalf("%+v", ci)
+	}
+	if ci.MHz[0] != 2400 || ci.MHz[2] != 3100.5 || ci.MHz[3] != 0 {
+		t.Errorf("mhz = %v", ci.MHz)
+	}
+	arm := ParseCPUInfo([]byte("processor : 0\nBogoMIPS : 108.00\n\nHardware : BCM2711\nModel : Raspberry Pi 4 Model B\n"))
+	if arm.Model != "Raspberry Pi 4 Model B" || len(arm.MHz) != 1 {
+		t.Errorf("arm = %+v", arm)
+	}
+}

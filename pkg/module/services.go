@@ -49,6 +49,8 @@ type ProcFS interface {
 	Mounts() ([]Mount, error)
 	Statfs(path string) (FSUsage, error)
 	Hostname() (string, error)
+	// CPUInfo reads /proc/cpuinfo: model name and current clock per logical CPU.
+	CPUInfo() (CPUInfo, error)
 	// Processes reads /proc/[pid]/stat for every process.
 	Processes() ([]Process, error)
 }
@@ -113,3 +115,10 @@ type Mount struct{ Device, Path, FSType string }
 
 // FSUsage is the result of statfs, in bytes.
 type FSUsage struct{ Total, Free, Avail uint64 }
+
+// CPUInfo is /proc/cpuinfo condensed: the model name and the current clock of
+// every logical CPU (0 where the kernel does not report it, e.g. some VMs).
+type CPUInfo struct {
+	Model string
+	MHz   []float64
+}

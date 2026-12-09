@@ -10,6 +10,23 @@ Always active. Reads `/proc` and `statfs` directly; no root, no processes spawne
 | `system.network` | sparkline | rx+tx bytes/s over physical interfaces (loopback, veth, docker, bridges excluded) |
 | `system.processes` | table | top processes by CPU from `/proc/[pid]/stat` |
 
+## Details on zoom
+
+Press `enter` on a widget to zoom it. Widgets that have a detail view show it below the zoomed widget (side by side on terminals of 100+ columns). Detail widgets are only collected while zoomed, so they cost nothing the rest of the time. `tab` / `shift+tab` move to the next widget and its details; `esc` goes back.
+
+| Zoomed widget | Detail widget | Type | Shows |
+|---|---|---|---|
+| `system.cpu` | `system.cpu.info` | stat | model, logical cores, clock, load average, uptime, user/system/iowait/steal/nice/irq/idle split |
+| `system.cpu` | `system.cpu.cores` | table | utilization and clock (MHz) per logical CPU |
+| `system.memory` | `system.memory.info` | stat | total, used, available, free, buffers, cached, swap |
+| `system.disk` | `system.disk.mounts` | table | every real mounted filesystem: device, type, size, used, available, use% |
+| `system.disk` | `system.disk.io` | table | read/write bytes per second, IOPS and busy% per block device (partitions, loop and zram hidden) |
+| `system.network` | `system.network.ifaces` | table | per interface (including loopback and virtual): rates, totals, errors |
+
+Pseudo filesystems (proc, tmpfs, overlay, snap mounts, ...) are not listed under mounts. A mount that does not answer `statfs` within 750 ms (a dead NFS server, say) shows `n/a` instead of freezing the view. Rate columns need two samples, so they appear about a second after zooming.
+
+Detail widgets use the same `intervals` key as their parent (`cpu`, `memory`, `disk`, `network`).
+
 ## Config (`modules.system`)
 
 ```yaml
@@ -19,4 +36,3 @@ modules:
     intervals: { cpu: 1s, network: 1s, memory: 2s, disk: 10s, processes: 3s }   # minimum 200ms
 ```
 
-Not yet exposed: disk I/O rates (`/proc/diskstats` is parsed, but no widget uses it).

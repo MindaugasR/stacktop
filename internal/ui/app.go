@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -163,9 +164,11 @@ type frozenSource struct {
 	Source // statuses stay live
 }
 
-func (f *frozenSource) Widget(id string, _ int) (core.WidgetSnapshot, bool) {
-	s, ok := f.snaps[id]
-	return s, ok
+func (f *frozenSource) Widget(id string, n int) (core.WidgetSnapshot, bool) {
+	if s, ok := f.snaps[id]; ok {
+		return s, true
+	}
+	return f.Source.Widget(id, n) // not on the page when frozen (a detail widget opened by zoom)
 }
 
 func (m *Model) freeze() {
@@ -194,7 +197,24 @@ func (m *Model) pageIDs() []string {
 	return m.o.Layout.Pages[m.page].WidgetIDs()
 }
 
-func (m *Model) requestVisible() { m.apply.request(m.pageIDs()) }
+// visibleIDs are the widgets that must be collected now: the page's widgets,
+// plus the detail widgets of the focused one while it is zoomed.
+func (m *Model) visibleIDs() []string {
+	ids := m.pageIDs()
+	if !m.zoom || len(ids) == 0 {
+		return ids
+	}
+	return append(slices.Clone(ids), m.detailsOf(ids[min(m.focus, len(ids)-1)])...)
+}
+
+func (m *Model) detailsOf(id string) []string {
+	if info, ok := m.o.Registry.Widget(id); ok {
+		return info.Detail
+	}
+	return nil
+}
+
+func (m *Model) requestVisible() { m.apply.request(m.visibleIDs()) }
 
 func (m *Model) typeOf(id string) module.WidgetType {
 	if info, ok := m.o.Registry.Widget(id); ok {
@@ -269,18 +289,24 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		if m.help {
 			m.help = false
-		} else {
+		} else if m.zoom {
 			m.zoom = false
+			m.requestVisible()
 		}
 	case "enter":
-		m.zoom = len(ids) > 0
+		if !m.zoom && len(ids) > 0 {
+			m.zoom = true
+			m.requestVisible()
+		}
 	case "tab":
 		if n := len(ids); n > 0 {
 			m.focus = (m.focus + 1) % n
+			m.requestVisible()
 		}
 	case "shift+tab":
 		if n := len(ids); n > 0 {
 			m.focus = (m.focus + n - 1) % n
+			m.requestVisible()
 		}
 	case "p":
 		m.paused = !m.paused
@@ -378,7 +404,202 @@ func (m *Model) renderZoom(w, h int) []string {
 	if len(ids) == 0 {
 		return blank(w, h)
 	}
-	return m.panelFor(ids[min(m.focus, len(ids)-1)], w, h, true)
+	id := ids[min(m.focus, len(ids)-1)]
+	details := m.detailsOf(id)
+	if len(details) == 0 {
+		return m.panelFor(id, w, h, true)
+	}
+	mainH := m.zoomMainHeight(id, h)
+	if h-mainH < minDetailH {
+		return m.panelFor(id, w, h, true) // too small for details; show the widget alone
+	}
+	out := m.panelFor(id, w, mainH, true)
+	return append(out, m.renderDetails(details, w, h-mainH)...)
+}
+
+const (
+	minDetailH   = 4   // a detail panel needs a border, a header and a row
+	sideBySideAt = 100 // detail panels sit next to each other from this width
+)
+
+// zoomMainHeight is the height of the zoomed widget itself when it has detail
+// panels below it: a gauge needs one bar, a sparkline some history.
+func (m *Model) zoomMainHeight(id string, h int) int {
+	switch m.typeOf(id) {
+	case module.Gauge:
+		return 3
+	case module.Sparkline:
+		return min(max(h/3, 6), h)
+	}
+	return h / 2
+}
+
+// statWidth is the panel width a Stat snapshot needs to show its widest line.
+func (m *Model) statWidth(id string) int {
+	snap, ok := m.src().Widget(id, 0)
+	if !ok || snap.Type != module.Stat {
+		return 30
+	}
+	kw, line := 0, 0
+	for _, kv := range snap.Stat.Items {
+		kw = max(kw, lipgloss.Width(kv.Key))
+	}
+	for _, kv := range snap.Stat.Items {
+		line = max(line, kw+2+lipgloss.Width(kv.Value))
+	}
+	return min(max(line+4, 30), 64)
+}
+
+// statRows is the panel height a Stat snapshot needs.
+func (m *Model) statRows(id string) int {
+	snap, ok := m.src().Widget(id, 0)
+	if !ok || snap.Type != module.Stat {
+		return 3
+	}
+	return len(snap.Stat.Items) + 2
+}
+
+// renderDetails lays the detail panels of a zoomed widget out in w x h cells:
+// side by side on wide terminals (key/value panels get just the width they
+// need, tables share the rest), stacked otherwise.
+func (m *Model) renderDetails(ids []string, w, h int) []string {
+	if w >= sideBySideAt {
+		widths, ok := m.detailWidths(ids, w)
+		if ok {
+			segs := make([][]string, h)
+			for i, id := range ids {
+				for r, line := range m.panelFor(id, widths[i], h, false) {
+					segs[r] = append(segs[r], line)
+				}
+			}
+			out := make([]string, h)
+			for r := range out {
+				out[r] = strings.Join(segs[r], "")
+			}
+			return out
+		}
+	}
+	var out []string
+	for i, hh := range m.detailHeights(ids, h) {
+		out = append(out, m.panelFor(ids[i], w, hh, false)...)
+	}
+	return append(out, blank(w, h-len(out))...)
+}
+
+// detailHeights splits h between stacked detail panels: key/value panels take
+// the rows they need (shrinking if the screen is short), tables share the rest.
+// Panels that cannot get minDetailH rows are left out, from the bottom.
+func (m *Model) detailHeights(ids []string, h int) []int {
+	heights := make([]int, len(ids))
+	var tables []int
+	stats := 0
+	for i, id := range ids {
+		if m.typeOf(id) == module.Stat {
+			heights[i] = m.statRows(id)
+			stats += heights[i]
+		} else {
+			tables = append(tables, i)
+		}
+	}
+	for stats+len(tables)*minDetailH > h { // shrink the tallest key/value panel
+		tall := -1
+		for i, id := range ids {
+			if m.typeOf(id) == module.Stat && heights[i] > minDetailH && (tall < 0 || heights[i] > heights[tall]) {
+				tall = i
+			}
+		}
+		if tall < 0 {
+			break
+		}
+		heights[tall]--
+		stats--
+	}
+	for n, i := range tables {
+		heights[i] = (h - stats) / len(tables)
+		if n == len(tables)-1 {
+			heights[i] = h - stats - (h-stats)/len(tables)*(len(tables)-1)
+		}
+	}
+	// keep what fits, in order; the last kept panel takes any remainder
+	kept, used := 0, 0
+	for _, x := range heights {
+		if x < minDetailH || used+x > h {
+			break
+		}
+		kept++
+		used += x
+	}
+	heights = heights[:kept]
+	if kept > 0 && len(tables) == 0 {
+		heights[kept-1] += h - used
+	}
+	return heights
+}
+
+// tableWidth is the panel width a Table snapshot needs to show every column.
+func (m *Model) tableWidth(id string) int {
+	snap, ok := m.src().Widget(id, 0)
+	if !ok || snap.Type != module.Table || len(snap.Table.Columns) == 0 {
+		return 30
+	}
+	n := len(snap.Table.Columns)
+	sum := n - 1
+	for _, x := range columnWidths(snap.Table, 1<<20) {
+		sum += x
+	}
+	return sum + 2
+}
+
+// detailWidths gives every panel the width its content needs (key/value
+// panels are capped); what is left over goes to the first table. If the
+// needs do not fit, tables shrink in proportion. ok is false if a table
+// would get too narrow to be useful.
+func (m *Model) detailWidths(ids []string, w int) ([]int, bool) {
+	const minTable = 28
+	widths := make([]int, len(ids))
+	first := -1 // first table gets the leftover
+	need := 0
+	for i, id := range ids {
+		if m.typeOf(id) == module.Stat {
+			widths[i] = m.statWidth(id)
+		} else {
+			widths[i] = max(m.tableWidth(id), minTable)
+			if first < 0 {
+				first = i
+			}
+		}
+		need += widths[i]
+	}
+	switch {
+	case first < 0: // only key/value panels: share the width
+		for i := range widths {
+			widths[i] = w / len(ids)
+		}
+	case need <= w:
+		widths[first] += w - need
+	default:
+		// shrink tables in proportion, never below minTable
+		over := need - w
+		for over > 0 {
+			wi := -1
+			for i, id := range ids {
+				if m.typeOf(id) != module.Stat && widths[i] > minTable && (wi < 0 || widths[i] > widths[wi]) {
+					wi = i
+				}
+			}
+			if wi < 0 {
+				return nil, false
+			}
+			widths[wi]--
+			over--
+		}
+	}
+	sum := 0
+	for _, x := range widths {
+		sum += x
+	}
+	widths[len(widths)-1] += w - sum // rounding goes to the last panel
+	return widths, true
 }
 
 func (m *Model) headerLine() string {
@@ -456,7 +677,7 @@ func (m *Model) renderHelp(w, h int) []string {
 	lines := []string{
 		m.th.Accent.Render("Keys"),
 		"  tab / shift+tab   focus next / previous panel",
-		"  enter / esc       zoom focused panel / back",
+		"  enter / esc       zoom focused panel, with details / back",
 		"  p                 pause / resume updates",
 		"  1-9               switch page",
 		"  ?                 this help",

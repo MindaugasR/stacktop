@@ -3,6 +3,7 @@ package services
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -53,6 +54,7 @@ type ProcFS struct {
 	disk  cacheEntry[[]module.DiskStat]
 	mount cacheEntry[[]module.Mount]
 	procs cacheEntry[[]module.Process]
+	cpui  cacheEntry[module.CPUInfo]
 }
 
 // NewProcFS returns a reader rooted at root (normally "/proc").
@@ -162,6 +164,51 @@ func (p *ProcFS) Hostname() (string, error) {
 		}
 	}
 	return os.Hostname()
+}
+
+// CPUInfo implements module.ProcFS.
+func (p *ProcFS) CPUInfo() (module.CPUInfo, error) {
+	return p.cpui.get(p.clk, func() (module.CPUInfo, error) {
+		b, err := p.read("cpuinfo")
+		if err != nil {
+			return module.CPUInfo{}, err
+		}
+		return ParseCPUInfo(b), nil
+	})
+}
+
+// ParseCPUInfo reads the model name (x86 "model name", ARM "Model"/"Hardware"
+// as fallbacks) and one "cpu MHz" per logical CPU.
+func ParseCPUInfo(b []byte) module.CPUInfo {
+	var ci module.CPUInfo
+	var armModel, armHardware string
+	for _, line := range strings.Split(string(b), "\n") {
+		k, v, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		switch k {
+		case "model name":
+			if ci.Model == "" {
+				ci.Model = v
+			}
+		case "Model":
+			armModel = v
+		case "Hardware":
+			armHardware = v
+		case "processor":
+			ci.MHz = append(ci.MHz, 0)
+		case "cpu MHz":
+			if f, err := strconv.ParseFloat(v, 64); err == nil && len(ci.MHz) > 0 {
+				ci.MHz[len(ci.MHz)-1] = f
+			}
+		}
+	}
+	if ci.Model == "" {
+		ci.Model = cmp.Or(armModel, armHardware) // "Model" names the board, "Hardware" only the SoC
+	}
+	return ci
 }
 
 // Processes implements module.ProcFS. Processes that vanish while being read

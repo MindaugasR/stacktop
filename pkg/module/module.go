@@ -73,6 +73,10 @@ type WidgetSpec struct {
 	Type        WidgetType
 	Description string
 	DefaultIn   []string // presets that include it by default: "default", "dev"
+	// Detail lists companion widgets (ids of this module's own widgets, with no
+	// DefaultIn) that the UI shows below this widget when it is zoomed with
+	// Enter. They are only visible, and so only collected, while zoomed.
+	Detail []string
 }
 
 // Runtime is handed to Module.Start.

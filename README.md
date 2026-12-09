@@ -14,7 +14,7 @@ Status: **v0.1** (core, `system`, `logs`, `nginx`). See [SPEC.md](SPEC.md) for t
 | Key | Action |
 |---|---|
 | `tab` / `shift+tab` | focus next / previous panel |
-| `enter` / `esc` | zoom panel / back |
+| `enter` / `esc` | zoom panel (with its details: per-core CPU, mounts, interfaces, ...) / back |
 | `p` | pause / resume |
 | `1`–`9` | switch page |
 | `?` | help and module status |

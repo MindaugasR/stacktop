@@ -46,13 +46,17 @@ func (*Module) Name() string { return "system" }
 // Widgets implements module.Module.
 func (*Module) Widgets() []module.WidgetSpec {
 	def := []string{"default", "prod", "dev", "tv"}
-	return []module.WidgetSpec{
-		{ID: "system.cpu", Title: "cpu", Type: module.Gauge, Description: "CPU utilization", DefaultIn: def},
-		{ID: "system.memory", Title: "memory", Type: module.Gauge, Description: "Memory in use (excluding reclaimable cache)", DefaultIn: def},
-		{ID: "system.disk", Title: "disk", Type: module.Gauge, Description: "Filesystem usage (modules.system.disk_path, default /)", DefaultIn: def},
-		{ID: "system.network", Title: "network", Type: module.Sparkline, Description: "Network throughput (all physical interfaces)", DefaultIn: def},
+	return append([]module.WidgetSpec{
+		{ID: "system.cpu", Title: "cpu", Type: module.Gauge, Description: "CPU utilization", DefaultIn: def,
+			Detail: []string{idCPUInfo, idCPUCores}},
+		{ID: "system.memory", Title: "memory", Type: module.Gauge, Description: "Memory in use (excluding reclaimable cache)", DefaultIn: def,
+			Detail: []string{idMemInfo}},
+		{ID: "system.disk", Title: "disk", Type: module.Gauge, Description: "Filesystem usage (modules.system.disk_path, default /)", DefaultIn: def,
+			Detail: []string{idDiskMounts, idDiskIO}},
+		{ID: "system.network", Title: "network", Type: module.Sparkline, Description: "Network throughput (all physical interfaces)", DefaultIn: def,
+			Detail: []string{idNetIfaces}},
 		{ID: "system.processes", Title: "processes", Type: module.Table, Description: "Top processes by CPU", DefaultIn: []string{"prod"}},
-	}
+	}, detailSpecs()...)
 }
 
 // Detect implements module.Module. The system module applies to every Linux
@@ -83,6 +87,9 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 	intervals := rt.Config.Sub("intervals")
 	for _, id := range rt.Widgets {
 		name := strings.TrimPrefix(id, "system.")
+		if parent, ok := detailParent[id]; ok {
+			name = parent
+		}
 		var s sampler
 		switch id {
 		case "system.cpu":
@@ -96,7 +103,9 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 		case "system.processes":
 			s = &procSampler{rt: rt}
 		default:
-			continue
+			if s = newDetailSampler(id, rt); s == nil {
+				continue
+			}
 		}
 		every := max(intervals.Duration(name, defaultIntervals[name]), minInterval)
 		m.wg.Add(1)
