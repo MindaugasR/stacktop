@@ -136,7 +136,7 @@ type queue struct {
 }
 
 // list decodes either a plain JSON array or the paged {"items": [...]} shape.
-func list[T any](c *client, ctx context.Context, path string) ([]T, error) {
+func list[T any](ctx context.Context, c *client, path string) ([]T, error) {
 	var raw json.RawMessage
 	if err := c.get(ctx, path, &raw); err != nil {
 		return nil, err
@@ -159,7 +159,7 @@ func (c *client) queues(ctx context.Context, vhost string, limit int) ([]queue, 
 	if vhost != "" {
 		p += "/" + url.PathEscape(vhost)
 	}
-	return list[queue](c, ctx, fmt.Sprintf("%s?page=1&page_size=%d&sort=messages&sort_reverse=true", p, limit))
+	return list[queue](ctx, c, fmt.Sprintf("%s?page=1&page_size=%d&sort=messages&sort_reverse=true", p, limit))
 }
 
 type connection struct {
@@ -178,7 +178,7 @@ type connection struct {
 }
 
 func (c *client) connections(ctx context.Context, limit int) ([]connection, error) {
-	return list[connection](c, ctx, fmt.Sprintf("/api/connections?page=1&page_size=%d&sort=recv_oct_details.rate&sort_reverse=true", limit))
+	return list[connection](ctx, c, fmt.Sprintf("/api/connections?page=1&page_size=%d&sort=recv_oct_details.rate&sort_reverse=true", limit))
 }
 
 type consumer struct {
@@ -196,7 +196,7 @@ type consumer struct {
 }
 
 func (c *client) consumers(ctx context.Context) ([]consumer, error) {
-	return list[consumer](c, ctx, "/api/consumers")
+	return list[consumer](ctx, c, "/api/consumers")
 }
 
 type exchange struct {
@@ -207,5 +207,5 @@ type exchange struct {
 }
 
 func (c *client) exchanges(ctx context.Context, limit int) ([]exchange, error) {
-	return list[exchange](c, ctx, fmt.Sprintf("/api/exchanges?page=1&page_size=%d", limit))
+	return list[exchange](ctx, c, fmt.Sprintf("/api/exchanges?page=1&page_size=%d", limit))
 }
