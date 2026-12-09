@@ -426,7 +426,7 @@ docs/                     modules/*.md, configuration.md, CONTRIBUTING.md
 | Version | Scope |
 |---|---|
 | **v0.1** | Core (registry, scheduler, bus, renderer, config), `system`, `logs`, `nginx`, `default` preset, basic keybindings |
-| **v0.2** | `mysql`, `phpfpm`, `docker`, `systemd`, presets `prod`/`dev`, filter, zoom, command mode, `stacktop doctor` |
+| **v0.2** (released) | `mysql`, `phpfpm`, `docker`, `systemd`, presets `prod`/`dev`, filter, zoom, command mode, `stacktop doctor` |
 | **v0.3** | Layout edit mode + save, TV mode, `exec` module, secret masking hardening, themes |
 | **v0.4** | Community modules: `postgres`, `redis`, `apache`, `caddy`, `supervisor`, `rabbitmq` |
 | **v1.0** | Stable `pkg/module` API (semver guarantee), docs site, performance budget enforced in CI |
