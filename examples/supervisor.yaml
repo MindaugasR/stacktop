@@ -1,0 +1,18 @@
+# Laravel queue workers and friends under supervisor.
+# stacktop reads the socket from supervisord.conf; make it readable for your group:
+#
+#   [unix_http_server]
+#   file=/var/run/supervisor.sock
+#   chmod=0770
+#   chown=root:adm
+pages:
+  - name: workers
+    rows:
+      - widgets: [supervisor.stats, supervisor.health]
+      - widgets: [supervisor.processes:2, supervisor.problems]
+      - widgets: [supervisor.logs:2, supervisor.events]
+
+modules:
+  supervisor:
+    # url: unix:///var/run/supervisor.sock
+    log_programs: [queue-worker, horizon]
