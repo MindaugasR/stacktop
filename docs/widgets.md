@@ -28,6 +28,30 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `apache.access` | logstream | The access log, line by line |  |
 | `apache.errors` | logstream | Apache error log | default, prod, dev, tv |
 
+## caddy
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `caddy.stats` | stat | Servers, sites, upstreams, requests/s, memory and CPU from the admin API | default, prod, dev, tv |
+| `caddy.sites` | table | Hosts the running config serves and what handles them | dev |
+| `caddy.upstreams` | table | Reverse proxy upstreams: in-flight requests and failures | dev |
+| `caddy.rate` | sparkline | Requests per second over time (needs the `metrics` option) | default, prod, dev, tv |
+| `caddy.inflight` | sparkline | Requests being handled right now (needs `metrics`) |  |
+| `caddy.latency` | sparkline | Average request duration over time (needs `metrics`) |  |
+| `caddy.memory` | sparkline | Resident memory of Caddy over time |  |
+| `caddy.cpu` | sparkline | CPU used by Caddy over time (100% = one core) |  |
+| `caddy.goroutines` | sparkline | Go goroutines over time |  |
+| `caddy.requests` | table | Latest requests from the JSON access log | default, prod, dev, tv |
+| `caddy.traffic` | sparkline | Requests per second from the access log |  |
+| `caddy.bandwidth` | sparkline | Bytes sent per second from the access log |  |
+| `caddy.status` | stat | Status classes and timing over the last minute (access log) | default, prod, dev, tv |
+| `caddy.codes` | table | Exact status codes of the last 5 minutes |  |
+| `caddy.slowest` | table | Slowest requests of the last 5 minutes | dev |
+| `caddy.top` | table | Busiest paths of the last 5 minutes |  |
+| `caddy.clients` | table | Busiest client addresses of the last 5 minutes |  |
+| `caddy.access` | logstream | The JSON access log, one readable line per request |  |
+| `caddy.errors` | logstream | Caddy runtime log (everything that is not an access record) | default, prod, dev, tv |
+
 ## docker
 
 | Widget | Type | Shows | In presets |
