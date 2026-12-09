@@ -1,0 +1,71 @@
+# stacktop preset: dev
+# Everything that helps while developing: every request, every query as it
+# finishes, access logs. Heavier than prod and meant for your own machine.
+# Widgets of modules that were not detected on this server are skipped silently.
+preset: dev
+theme: dark
+
+ui:
+  max_fps: 4
+
+pages:
+  - name: overview
+    rows:
+      - widgets: [system.cpu, system.memory, system.disk, system.network]
+      - widgets: [nginx.requests:2, nginx.traffic, nginx.status]
+      - widgets: [mysql.history:2, phpfpm.pool]
+      - widgets: [nginx.errors, phpfpm.errors, mysql.errors, logs.stream]
+  - name: database
+    rows:
+      - widgets: [mysql.stats, mysql.queries:2]
+      - widgets: [mysql.history]
+      - widgets: [mysql.slow, mysql.errors]
+  - name: php
+    rows:
+      - widgets: [phpfpm.pool, phpfpm.workers:2]
+      - widgets: [phpfpm.active, phpfpm.rate, phpfpm.memory, phpfpm.cpu]
+      - widgets: [phpfpm.access:2, phpfpm.top]
+      - widgets: [phpfpm.slow, phpfpm.errors]
+  - name: web
+    rows:
+      - widgets: [nginx.requests:2, nginx.slowest]
+      - widgets: [nginx.traffic, nginx.status, nginx.errors]
+  - name: services
+    rows:
+      - widgets: [docker.containers]
+      - widgets: [systemd.services]
+  - name: processes
+    rows:
+      - widgets: [system.processes]
+
+zoom:
+  mysql.queries:
+    pages:
+      - name: now
+        rows:
+          - widgets: [mysql.queries]
+          - widgets: [mysql.history, mysql.locks]
+      - name: slow
+        rows:
+          - widgets: [mysql.slow, mysql.errors]
+          - widgets: [mysql.digest, mysql.sizes]
+  phpfpm.pool:
+    pages:
+      - name: pool
+        rows:
+          - widgets: [phpfpm.pool, phpfpm.workers]
+          - widgets: [phpfpm.active, phpfpm.rate]
+      - name: logs
+        rows:
+          - widgets: [phpfpm.access, phpfpm.slow, phpfpm.errors]
+
+modules:
+  system:
+    intervals:
+      cpu: 1s
+      network: 1s
+      memory: 2s
+      disk: 10s
+      processes: 3s
+  mysql:
+    interval: 2s

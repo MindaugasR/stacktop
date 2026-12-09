@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"github.com/stacktop/stacktop/internal/config"
+	"github.com/stacktop/stacktop/internal/layout"
+	"github.com/stacktop/stacktop/presets"
 	"slices"
 	"sort"
 	"strings"
@@ -46,6 +49,49 @@ func TestModuleOrderPutsSystemFirst(t *testing.T) {
 	for _, want := range []string{"logs", "nginx", "docker", "systemd"} { // new built-in modules must not need this test edited
 		if !slices.Contains(got, want) {
 			t.Errorf("%s is not registered: %v", want, got)
+		}
+	}
+}
+
+// Presets are plain YAML, so a typo in a widget id would silently drop that
+// widget. This checks every id in every preset against the registry.
+func TestPresetsOnlyNameRealWidgets(t *testing.T) {
+	reg := mustRegistry(t)
+	for _, name := range presets.Names() {
+		l, err := config.Load(config.LoadOptions{Flags: config.Overrides{Preset: name}})
+		if err != nil {
+			t.Errorf("preset %s: %v", name, err)
+			continue
+		}
+		check := func(where string, pages []config.Page) {
+			for _, p := range pages {
+				for _, r := range p.Rows {
+					for _, ref := range r.Widgets {
+						id, _, err := config.ParseWidgetRef(ref)
+						if err != nil {
+							t.Errorf("preset %s %s: %v", name, where, err)
+							continue
+						}
+						if _, ok := reg.Widget(id); !ok {
+							t.Errorf("preset %s %s: unknown widget %q", name, where, id)
+						}
+					}
+				}
+			}
+		}
+		check("pages", l.Config.Pages)
+		for key, z := range l.Config.Zoom {
+			check("zoom "+key, z.ResolvedPages(key))
+			if _, ok := reg.Widget(key); !ok && !strings.Contains(strings.Join(moduleOrder(reg), ","), key) {
+				t.Errorf("preset %s: zoom key %q is neither a widget nor a module", name, key)
+			}
+		}
+		if len(l.Config.Pages) == 0 || l.Config.Preset != name {
+			t.Errorf("preset %s: %+v", name, l.Config.Preset)
+		}
+		built := layout.Build(l.Config, reg, func(string) bool { return true })
+		if len(built.Warnings) > 0 {
+			t.Errorf("preset %s: layout warnings: %v", name, built.Warnings)
 		}
 	}
 }
