@@ -16,8 +16,15 @@ A running `php-fpm*` process and pool configs under `/etc/php/*/fpm/pool.d/*.con
 | `phpfpm.pool` | stat | Pool state, requests/s, workers, listen queue, slow count | prod, dev |
 | `phpfpm.workers` | table | Requests: every worker with its current or last request | prod, dev, zoom |
 | `phpfpm.slow` | logstream | Slow log records (script + top frames) | prod, dev |
+| `phpfpm.top` | table | Top requests of the last 5 min from the access log: count, avg/max time, 5xx; ids folded to `{id}`; sorted by total time | zoom |
+| `phpfpm.pools` | table | All pools at once: workers, queue, req/s, slow, RSS | - |
+| `phpfpm.active`, `phpfpm.rate`, `phpfpm.queue` | sparkline | Busy workers, requests/s, listen queue over time | active, rate in prod, dev |
 | `phpfpm.access` | logstream | Pool `access.log`, coloured by HTTP status; own status polls hidden | zoom |
 | `phpfpm.errors` | logstream | php-fpm and PHP errors (`error_log`) | prod, dev, zoom |
+
+Memory is the real RSS of each worker from `/proc` (the status page only knows the last request). Shared pages such as opcache are counted once per worker, so the total overstates.
+
+To get timings in `top`, add ` %{mili}d ms` to `access.format`.
 
 Zoom control: `[` `]` select the pool.
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -109,6 +110,12 @@ type fakeFPM struct {
 	params   map[string]string
 }
 
+func (f *fakeFPM) setBody(b []byte) {
+	f.mu.Lock()
+	f.body = b
+	f.mu.Unlock()
+}
+
 func newFakeFPM(t *testing.T, body []byte) *fakeFPM {
 	f := &fakeFPM{listen: filepath.Join(t.TempDir(), "fpm.sock"), body: body}
 	ln, err := net.Listen("unix", f.listen)
@@ -179,7 +186,9 @@ func (f *fakeFPM) serve(c net.Conn) {
 				if f.status != "" {
 					head = "Status: " + f.status + "\r\n" + head
 				}
+				f.mu.Lock()
 				out := append([]byte(head+"\r\n"), f.body...)
+				f.mu.Unlock()
 				if f.stderr != "" {
 					writeRecord(c, fcgiStderr, []byte(f.stderr))
 				}
@@ -346,12 +355,12 @@ func TestPoolAndWorkers(t *testing.T) {
 	}
 }
 
-func TestWorkersOnlyRequestedWhenVisible(t *testing.T) {
+func TestWorkersTableOnlyEmittedWhenVisible(t *testing.T) {
 	f := newFakeFPM(t, fixture(t, "status_full.json"))
 	_, rec := start(t, poolCfg(f), idPool)
 	eventually(t, func() bool { return rec.count(idPool) >= 1 }, "poll")
-	if f.param("QUERY_STRING") != "json" || rec.count(idWorkers) != 0 {
-		t.Errorf("the per-worker list is only fetched while zoomed: %q", f.param("QUERY_STRING"))
+	if rec.count(idWorkers) != 0 {
+		t.Error("the workers table is only emitted while its widget is visible")
 	}
 }
 
@@ -364,7 +373,7 @@ func TestSaturationAndRates(t *testing.T) {
 	if s["workers"].Severity != module.SevError {
 		t.Errorf("all workers busy = at the limit: %+v", s["workers"])
 	}
-	f.body = []byte(strings.Replace(body, `"accepted conn":100`, `"accepted conn":600`, 1))
+	f.setBody([]byte(strings.Replace(body, `"accepted conn":100`, `"accepted conn":600`, 1)))
 	eventually(t, func() bool {
 		v := kv(rec.last(idPool))["requests"].Value
 		return strings.HasPrefix(v, "600") && !strings.HasSuffix(v, "(0.0/s)")
@@ -620,4 +629,96 @@ func TestStatusPollFilter(t *testing.T) {
 			t.Errorf("%q should be kept", l)
 		}
 	}
+}
+
+// ---- graphs, pools table, top ----
+
+func TestGraphsAndPoolsTable(t *testing.T) {
+	body := `{"pool":"alpha","process manager":"dynamic","accepted conn":10,"active processes":2,"idle processes":1,"total processes":3,"listen queue":4}`
+	a := newFakeFPM(t, []byte(body))
+	b := newFakeFPM(t, []byte(`{"pool":"beta","process manager":"static","accepted conn":5,"active processes":5,"total processes":5}`))
+	cfg := module.Config{"pools": encodePools([]pool{
+		{Name: "alpha", Label: "alpha", Listen: a.listen, StatusPath: "/status", MaxChildren: 5},
+		{Name: "beta", Label: "beta", Listen: b.listen, StatusPath: "/status", MaxChildren: 5},
+		{Name: "dead", Label: "dead", Listen: filepath.Join(t.TempDir(), "none.sock"), StatusPath: "/status"},
+	})}
+	_, rec := start(t, cfg, idPool, idPools, idActiveG, idQueueG, idRateG)
+	n := 10
+	eventually(t, func() bool { // the counter keeps growing, so every delta is positive
+		n += 100
+		a.setBody([]byte(strings.Replace(body, `"accepted conn":10`, fmt.Sprintf(`"accepted conn":%d`, n), 1)))
+		g, ok := rec.last(idRateG).(module.SparklineData)
+		return ok && g.Point > 0 && rec.count(idPools) >= 2
+	}, "rate and table")
+	if g := rec.last(idActiveG).(module.SparklineData); g.Point != 2 {
+		t.Errorf("%+v", g)
+	}
+	if g := rec.last(idQueueG).(module.SparklineData); g.Point != 4 {
+		t.Errorf("%+v", g)
+	}
+	td := rec.last(idPools).(module.TableData)
+	if len(td.Rows) != 3 || td.Rows[0][0].Text != "alpha" || td.Rows[0][2].Text != "2/3 of 5" || td.Rows[0][3].Severity != module.SevError ||
+		td.Rows[1][2].Severity != module.SevError || !strings.HasPrefix(td.Rows[2][1].Text, "unreachable") {
+		t.Errorf("%+v", td.Rows)
+	}
+}
+
+func TestNormalizePath(t *testing.T) {
+	cases := map[string]string{
+		"/users/42/edit?x=1":                      "/users/{id}/edit",
+		"/o/550e8400-e29b-41d4-a716-446655440000": "/o/{id}",
+		"/api/v1/items":                           "/api/v1/items",
+		"/":                                       "/",
+		"/files/0123456789abcdef0123456789abcdef.json": "/files/0123456789abcdef0123456789abcdef.json",
+	}
+	for in, want := range cases {
+		if got := normalizePath(in); got != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTopAggregation(t *testing.T) {
+	var a topAgg
+	for _, l := range []string{
+		`1.1.1.1 - [09/Dec/2026:18:21:14 +0000] "GET /users/1?a=b" 200 100.5 ms`,
+		`1.1.1.1 - [09/Dec/2026:18:21:14 +0000] "GET /users/2" 500 300 ms`,
+		`1.1.1.1 - [09/Dec/2026:18:21:14 +0000] "POST /login" 200 10 ms`,
+		`not a request`,
+	} {
+		a.add(l)
+	}
+	td := a.table(time.Now())
+	if len(td.Rows) != 2 || td.Rows[0][0].Text != "GET /users/{id}" || td.Rows[0][1].Text != "2" || td.Rows[0][2].Text != "200ms" ||
+		td.Rows[0][3].Text != "300ms" || td.Rows[0][4].Text != "1" || td.Rows[0][4].Severity != module.SevError {
+		t.Errorf("%+v", td.Rows)
+	}
+	// without durations: ordered by count, "-" for time
+	var b topAgg
+	b.add(`x "GET /a" 200`)
+	b.add(`x "GET /b" 200`)
+	b.add(`x "GET /b" 200`)
+	td = b.table(time.Now())
+	if td.Rows[0][0].Text != "GET /b" || td.Rows[0][2].Text != "-" {
+		t.Errorf("%+v", td.Rows)
+	}
+	// entries older than the window are dropped
+	if got := b.table(time.Now().Add(10 * time.Minute)); len(got.Rows) != 0 {
+		t.Errorf("%+v", got.Rows)
+	}
+}
+
+func TestTopFedFromAccessLog(t *testing.T) {
+	f := newFakeFPM(t, []byte(`{"pool":"www","process manager":"dynamic","accepted conn":1}`))
+	acc := filepath.Join(t.TempDir(), "access.log")
+	os.WriteFile(acc, nil, 0o644)
+	cfg := module.Config{"pools": encodePools([]pool{{Name: "www", Label: "www", Listen: f.listen, StatusPath: "/status", AccessLog: acc}})}
+	_, rec := start(t, cfg, idPool, idTop) // the access log widget itself is not shown
+	eventually(t, func() bool { return rec.count(idTop) >= 1 }, "first table")
+	time.Sleep(200 * time.Millisecond)
+	os.WriteFile(acc, []byte("1 - [09/Dec/2026:18:21:14 +0000] \"GET /a/7\" 200 50 ms\n1 - [09/Dec/2026:18:21:14 +0000] \"GET /status\" 200 1 ms\n"), 0o644)
+	eventually(t, func() bool {
+		td, ok := rec.last(idTop).(module.TableData)
+		return ok && len(td.Rows) == 1 && td.Rows[0][0].Text == "GET /a/{id}"
+	}, "own status polls hidden, ids folded")
 }

@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 // and error logs need no record assembly, unlike the slow log.
 type plainFollower struct {
 	path   string
+	show   bool
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -23,25 +23,30 @@ type plainFollower struct {
 // followPlain keeps a follower on path for widget id while that widget is
 // visible. A changed path (another pool was selected) restarts it and drops
 // the old lines. empty is shown when the pool has no such log.
-func (s *state) followPlain(ctx context.Context, id, path, source, empty string, parse func(line, source string) module.LogLine, skip func(line string) bool) {
-	if !slices.Contains(s.m.rt.Widgets, id) {
+func (s *state) followPlain(ctx context.Context, id, path, source, empty string, parse func(line, source string) module.LogLine, skip func(line string) bool, observe func(line string)) {
+	show := s.visible(id)
+	if !show && observe == nil {
 		return
 	}
-	if f := s.tails[id]; f != nil && f.path == path {
+	if f := s.tails[id]; f != nil && f.path == path && f.show == show {
 		return
 	}
 	s.stopPlain(id)
-	s.m.rt.Emit.Clear(id)
+	if show {
+		s.m.rt.Emit.Clear(id)
+	}
 	if s.tails == nil {
 		s.tails = map[string]*plainFollower{}
 	}
 	if path == "" {
-		s.m.rt.Emit.Emit(id, module.LogLine{Level: module.LevelInfo, Source: source, Text: empty})
-		s.tails[id] = &plainFollower{cancel: func() {}, done: closedChan()}
+		if show {
+			s.m.rt.Emit.Emit(id, module.LogLine{Level: module.LevelInfo, Source: source, Text: empty})
+		}
+		s.tails[id] = &plainFollower{path: path, show: show, cancel: func() {}, done: closedChan()}
 		return
 	}
 	fctx, cancel := context.WithCancel(ctx)
-	f := &plainFollower{path: path, cancel: cancel, done: make(chan struct{})}
+	f := &plainFollower{path: path, show: show, cancel: cancel, done: make(chan struct{})}
 	s.tails[id] = f
 	lines, err := s.m.rt.Services.Tail(fctx, path, module.TailOptions{})
 	if err != nil {
@@ -56,7 +61,12 @@ func (s *state) followPlain(ctx context.Context, id, path, source, empty string,
 			if strings.TrimSpace(l.Text) == "" || skip != nil && skip(l.Text) {
 				continue
 			}
-			s.m.rt.Emit.Emit(id, parse(l.Text, source))
+			if observe != nil {
+				observe(l.Text)
+			}
+			if show {
+				s.m.rt.Emit.Emit(id, parse(l.Text, source))
+			}
 		}
 	}()
 }
@@ -168,4 +178,17 @@ func statusPoll(statusPath string) func(string) bool {
 	}
 	re := regexp.MustCompile(`"\w+ ` + regexp.QuoteMeta(statusPath) + `[?"\s]`)
 	return re.MatchString
+}
+
+// followAccess tails the access log for the log widget and for the top table.
+func (s *state) followAccess(ctx context.Context, p pool) {
+	var observe func(string)
+	if s.visible(idTop) {
+		if s.topPath != p.AccessLog {
+			s.top.reset()
+			s.topPath = p.AccessLog
+		}
+		observe = s.top.add
+	}
+	s.followPlain(ctx, idAccess, p.AccessLog, p.Name, "this pool has no access.log; set `access.log = /var/log/php-fpm-$pool.access.log` in its pool file", parseAccess, statusPoll(p.StatusPath), observe)
 }

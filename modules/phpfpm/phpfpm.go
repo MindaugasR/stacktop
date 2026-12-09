@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"os"
 	"path"
 	"slices"
 	"sort"
@@ -28,6 +29,11 @@ const (
 	idSlow    = "phpfpm.slow"
 	idAccess  = "phpfpm.access"
 	idErrors  = "phpfpm.errors"
+	idTop     = "phpfpm.top"
+	idPools   = "phpfpm.pools"
+	idActiveG = "phpfpm.active"
+	idRateG   = "phpfpm.rate"
+	idQueueG  = "phpfpm.queue"
 	ctlPool   = "pool"
 
 	defaultInterval = 2 * time.Second
@@ -66,11 +72,16 @@ func (*Module) Widgets() []module.WidgetSpec {
 	def := []string{"prod", "dev"}
 	return []module.WidgetSpec{
 		{ID: idPool, Title: "php-fpm", Type: module.Stat, Description: "Pool state: workers, listen queue, slow requests",
-			DefaultIn: def, Detail: []string{idWorkers, idSlow, idAccess, idErrors},
+			DefaultIn: def, Detail: []string{idWorkers, idSlow, idAccess, idErrors, idTop},
 			Controls: []module.ControlSpec{{ID: ctlPool, Label: "pool", Kind: module.Select, Key: "[ ]", Description: "Which pool to show"}}},
 		{ID: idWorkers, Title: "requests", Type: module.Table, Description: "Every worker with its current or last request, running ones first", DefaultIn: def},
 		{ID: idSlow, Title: "slow requests", Type: module.LogStream, Description: "The pool's slow log", DefaultIn: def},
 		{ID: idAccess, Title: "access log", Type: module.LogStream, Description: "The pool's access.log, coloured by HTTP status"},
+		{ID: idTop, Title: "top requests (5 min)", Type: module.Table, Description: "Paths from the access log: count, time, 5xx. Ids in paths are folded ({id}); time needs `%{mili}d ms` in access.format"},
+		{ID: idPools, Title: "php-fpm pools", Type: module.Table, Description: "Every pool at once: workers, queue, requests/s, slow, memory"},
+		{ID: idActiveG, Title: "active workers", Type: module.Sparkline, Description: "Busy workers over time", DefaultIn: def},
+		{ID: idRateG, Title: "requests/s", Type: module.Sparkline, Description: "Requests per second over time", DefaultIn: def},
+		{ID: idQueueG, Title: "listen queue", Type: module.Sparkline, Description: "Requests waiting for a worker over time"},
 		{ID: idErrors, Title: "error log", Type: module.LogStream, Description: "php-fpm and PHP errors", DefaultIn: def},
 	}
 }
@@ -217,9 +228,9 @@ func (m *Module) run(ctx context.Context, every time.Duration) {
 		p := m.current()
 		m.rt.Emit.Control(idPool, ctlPool, module.ControlState{Options: m.labels(), Value: p.Label})
 		st.followSlow(ctx, p)
-		st.followPlain(ctx, idAccess, p.AccessLog, p.Name, "this pool has no access.log; set `access.log = /var/log/php-fpm-$pool.access.log` in its pool file", parseAccess, statusPoll(p.StatusPath))
-		st.followPlain(ctx, idErrors, p.ErrorLog, p.Name, "no error log file found (php-fpm may log to syslog); set `error_log` under modules.phpfpm", parseError, nil)
-		err := st.poll(ctx, p)
+		st.followAccess(ctx, p)
+		st.followPlain(ctx, idErrors, p.ErrorLog, p.Name, "no error log file found (php-fpm may log to syslog); set `error_log` under modules.phpfpm", parseError, nil, nil)
+		err := st.tick(ctx, p)
 		switch {
 		case err != nil && ctx.Err() == nil && !failing:
 			failing = true
@@ -297,24 +308,114 @@ type proc struct {
 }
 
 type state struct {
-	m        *Module
-	prevPool string
-	prevConn uint64
-	prevAt   time.Time
-	prevSlow uint64
-	slow     *slowFollower
-	tails    map[string]*plainFollower
+	m       *Module
+	slow    *slowFollower
+	tails   map[string]*plainFollower
+	rates   map[string]*rateState
+	graph   string
+	top     topAgg
+	topPath string
 }
 
-func (s *state) poll(ctx context.Context, p pool) error {
-	full := slices.Contains(s.m.rt.Widgets, idWorkers)
-	query := "json"
-	if full {
-		query = "json&full"
+// poolResult is one pool's answer in one tick.
+type poolResult struct {
+	st      fpmStatus
+	err     error
+	rate    float64
+	slowUp  bool
+	hasRate bool
+}
+
+// rateState is what the previous poll of a pool saw, for counter deltas.
+type rateState struct {
+	conn, slow uint64
+	at         time.Time
+}
+
+func (s *state) visible(id string) bool { return slices.Contains(s.m.rt.Widgets, id) }
+
+// tick polls the pool in view, and every pool when the pools table is shown.
+// It returns the error of the pool in view.
+func (s *state) tick(ctx context.Context, sel pool) error {
+	got := map[string]*poolResult{}
+	get := func(p pool) *poolResult {
+		if r, ok := got[p.Label]; ok {
+			return r
+		}
+		r := &poolResult{}
+		r.st, r.err = s.fetch(ctx, p)
+		if r.err == nil {
+			r.rate, r.slowUp, r.hasRate = s.observe(p, r.st)
+		}
+		got[p.Label] = r
+		return r
 	}
+	if s.visible(idPools) {
+		var rows [][]module.Cell
+		for _, p := range s.m.pools {
+			rows = append(rows, s.poolRow(ctx, p, get(p)))
+		}
+		s.m.rt.Emit.Emit(idPools, poolsTable(rows))
+	}
+	r := get(sel)
+	if r.err != nil {
+		return r.err
+	}
+	s.emitSelected(sel, r)
+	return nil
+}
+
+func (s *state) emitSelected(p pool, r *poolResult) {
+	st := r.st
+	if s.graph != p.Label {
+		for _, id := range []string{idActiveG, idRateG, idQueueG} {
+			s.m.rt.Emit.Clear(id)
+		}
+		s.graph = p.Label
+	}
+	rss := s.rss(st.Processes)
+	s.m.rt.Emit.Emit(idPool, module.StatData{Items: poolItems(st, p, r.rate, r.slowUp, rss)})
+	if s.visible(idWorkers) {
+		s.m.rt.Emit.Emit(idWorkers, workerTable(withoutStatusPolls(st.Processes, p.StatusPath), rss))
+	}
+	if s.visible(idActiveG) {
+		s.m.rt.Emit.Emit(idActiveG, module.SparklineData{Label: "active", Point: float64(st.Active)})
+	}
+	if s.visible(idQueueG) {
+		s.m.rt.Emit.Emit(idQueueG, module.SparklineData{Label: "queue", Point: float64(st.ListenQueue)})
+	}
+	if s.visible(idRateG) && r.hasRate {
+		s.m.rt.Emit.Emit(idRateG, module.SparklineData{Label: "req/s", Point: r.rate, Unit: "/s"})
+	}
+	if s.visible(idTop) {
+		s.m.rt.Emit.Emit(idTop, s.top.table(s.m.rt.Services.Clock().Now()))
+	}
+}
+
+// observe turns the counters of a poll into a request rate and a "slow
+// requests went up" flag, against the previous poll of the same pool.
+func (s *state) observe(p pool, st fpmStatus) (rate float64, slowUp, hasRate bool) {
+	now := s.m.rt.Services.Clock().Now()
+	if s.rates == nil {
+		s.rates = map[string]*rateState{}
+	}
+	prev := s.rates[p.Label]
+	s.rates[p.Label] = &rateState{conn: st.Accepted, slow: st.SlowRequests, at: now}
+	if prev == nil || now.Sub(prev.at) > time.Minute || prev.conn > st.Accepted {
+		return 0, false, false
+	}
+	if dt := now.Sub(prev.at).Seconds(); dt > 0 {
+		rate, hasRate = float64(st.Accepted-prev.conn)/dt, true
+	}
+	return rate, st.SlowRequests > prev.slow, hasRate
+}
+
+// fetch asks one pool for its status; with the full list of workers.
+func (s *state) fetch(ctx context.Context, p pool) (fpmStatus, error) {
+	var st fpmStatus
 	conn, err := dial(p.Listen, reqTimeout)
 	if err != nil {
-		return err
+		return st, err
 	}
 	defer conn.Close()
 	finished := make(chan struct{})
@@ -326,32 +427,90 @@ func (s *state) poll(ctx context.Context, p pool) error {
 		case <-finished:
 		}
 	}()
-	body, err := fcgiGet(conn, p.StatusPath, query, reqTimeout)
+	body, err := fcgiGet(conn, p.StatusPath, "json&full", reqTimeout)
 	if err != nil {
-		return err
+		return st, err
 	}
-	var st fpmStatus
 	if err := json.Unmarshal(body, &st); err != nil {
-		return fmt.Errorf("status JSON expected, got %.60q", strings.TrimSpace(string(body)))
+		return st, fmt.Errorf("status JSON expected, got %.60q", strings.TrimSpace(string(body)))
 	}
-	now := s.m.rt.Services.Clock().Now()
-	var rate float64
-	if s.prevPool == p.Label && s.prevConn <= st.Accepted && !s.prevAt.IsZero() {
-		if dt := now.Sub(s.prevAt).Seconds(); dt > 0 {
-			rate = float64(st.Accepted-s.prevConn) / dt
-		}
-	}
-	slowUp := s.prevPool == p.Label && st.SlowRequests > s.prevSlow
-	s.prevPool, s.prevConn, s.prevAt, s.prevSlow = p.Label, st.Accepted, now, st.SlowRequests
-
-	s.m.rt.Emit.Emit(idPool, module.StatData{Items: poolItems(st, p, rate, slowUp)})
-	if full {
-		s.m.rt.Emit.Emit(idWorkers, workerTable(withoutStatusPolls(st.Processes, p.StatusPath)))
-	}
-	return nil
+	return st, nil
 }
 
-func poolItems(st fpmStatus, p pool, rate float64, slowUp bool) []module.KV {
+// rss maps worker pid to its resident memory, read from /proc. The status
+// page only knows the memory of the last request, which is often 0.
+func (s *state) rss(ps []proc) map[int]uint64 {
+	if len(ps) == 0 {
+		return nil
+	}
+	want := make(map[int]bool, len(ps))
+	for _, w := range ps {
+		want[w.PID] = true
+	}
+	all, err := s.m.rt.Services.Proc().Processes()
+	if err != nil {
+		return nil
+	}
+	out := map[int]uint64{}
+	page := uint64(os.Getpagesize())
+	for _, pr := range all {
+		if want[pr.PID] {
+			out[pr.PID] = pr.RSSPages * page
+		}
+	}
+	return out
+}
+
+func (s *state) poolRow(_ context.Context, p pool, r *poolResult) []module.Cell {
+	if r.err != nil {
+		return []module.Cell{{Text: p.Label}, {Text: "unreachable: " + r.err.Error(), Severity: module.SevError}}
+	}
+	st := r.st
+	sev := module.SevNone
+	if p.MaxChildren > 0 && st.Active >= p.MaxChildren || st.ListenQueue > 0 {
+		sev = module.SevError
+	}
+	workers := fmt.Sprintf("%d/%d", st.Active, st.Total)
+	if p.MaxChildren > 0 {
+		workers = fmt.Sprintf("%d/%d of %d", st.Active, st.Total, p.MaxChildren)
+	}
+	mem := "-"
+	var sum uint64
+	for _, v := range s.rss(st.Processes) {
+		sum += v
+	}
+	if sum > 0 {
+		mem = module.FormatBytes(float64(sum))
+	}
+	rate := "-"
+	if r.hasRate {
+		rate = fmt.Sprintf("%.1f", r.rate)
+	}
+	slowSev := module.SevNone
+	if r.slowUp {
+		slowSev = module.SevWarn
+	}
+	return []module.Cell{{Text: p.Label}, {Text: st.Manager}, {Text: workers, Severity: sev},
+		{Text: fmt.Sprint(st.ListenQueue), Severity: ifSev(st.ListenQueue > 0, module.SevError)},
+		{Text: rate}, {Text: fmt.Sprint(st.SlowRequests), Severity: slowSev}, {Text: mem}}
+}
+
+func ifSev(c bool, s module.Severity) module.Severity {
+	if c {
+		return s
+	}
+	return module.SevNone
+}
+
+func poolsTable(rows [][]module.Cell) module.TableData {
+	return module.TableData{
+		Columns: []module.Column{{Title: "POOL"}, {Title: "PM"}, {Title: "ACTIVE"}, {Title: "QUEUE", Align: module.AlignRight},
+			{Title: "REQ/S", Align: module.AlignRight}, {Title: "SLOW", Align: module.AlignRight}, {Title: "RSS", Align: module.AlignRight}},
+		Rows: rows,
+	}
+}
+
+func poolItems(st fpmStatus, p pool, rate float64, slowUp bool, rss map[int]uint64) []module.KV {
 	sev := func(cond bool, s module.Severity) module.Severity {
 		if cond {
 			return s
@@ -364,7 +523,7 @@ func poolItems(st fpmStatus, p pool, rate float64, slowUp bool) []module.KV {
 		workers += fmt.Sprintf(" of %d", p.MaxChildren)
 		saturated = st.Active >= p.MaxChildren
 	}
-	return []module.KV{
+	items := []module.KV{
 		{Key: "pool", Value: fmt.Sprintf("%s (%s)", cmpOr(st.Pool, p.Name), st.Manager)},
 		{Key: "uptime", Value: humanSeconds(st.StartSince)},
 		{Key: "requests", Value: fmt.Sprintf("%d  (%.1f/s)", st.Accepted, rate)},
@@ -374,10 +533,19 @@ func poolItems(st fpmStatus, p pool, rate float64, slowUp bool) []module.KV {
 		{Key: "children limit hit", Value: fmt.Sprint(st.MaxChildrenHit), Severity: sev(st.MaxChildrenHit > 0, module.SevWarn)},
 		{Key: "slow requests", Value: fmt.Sprint(st.SlowRequests), Severity: sev(slowUp, module.SevWarn)},
 	}
+	var sum uint64
+	for _, v := range rss {
+		sum += v
+	}
+	if sum > 0 {
+		// RSS counts shared pages (opcache) once per worker, so the sum overstates.
+		items = append(items, module.KV{Key: "memory (RSS)", Value: fmt.Sprintf("%s total, %s per worker", module.FormatBytes(float64(sum)), module.FormatBytes(float64(sum)/float64(len(rss))))})
+	}
+	return items
 }
 
 // workerTable lists workers, busiest first.
-func workerTable(ps []proc) module.TableData {
+func workerTable(ps []proc, rss map[int]uint64) module.TableData {
 	sort.SliceStable(ps, func(i, j int) bool {
 		ai, aj := ps[i].State == "Running", ps[j].State == "Running"
 		if ai != aj {
@@ -390,7 +558,7 @@ func workerTable(ps []proc) module.TableData {
 	})
 	td := module.TableData{Columns: []module.Column{
 		{Title: "PID", Align: module.AlignRight}, {Title: "STATE"}, {Title: "REQS", Align: module.AlignRight},
-		{Title: "TIME", Align: module.AlignRight}, {Title: "CPU%", Align: module.AlignRight}, {Title: "MEM", Align: module.AlignRight},
+		{Title: "TIME", Align: module.AlignRight}, {Title: "CPU%", Align: module.AlignRight}, {Title: "RSS", Align: module.AlignRight},
 		{Title: "REQUEST"},
 	}}
 	for _, w := range ps {
@@ -404,11 +572,19 @@ func workerTable(ps []proc) module.TableData {
 		}
 		td.Rows = append(td.Rows, []module.Cell{
 			{Text: fmt.Sprint(w.PID)}, {Text: w.State}, {Text: fmt.Sprint(w.Requests)},
-			{Text: micros(w.Duration), Severity: sev}, {Text: fmt.Sprintf("%.1f", w.CPU)}, {Text: module.FormatBytes(float64(w.Memory))},
+			{Text: micros(w.Duration), Severity: sev}, {Text: fmt.Sprintf("%.1f", w.CPU)}, {Text: memText(w, rss)},
 			{Text: req},
 		})
 	}
 	return td
+}
+
+// memText prefers the worker's real RSS over the last request's memory.
+func memText(w proc, rss map[int]uint64) string {
+	if v, ok := rss[w.PID]; ok && v > 0 {
+		return module.FormatBytes(float64(v))
+	}
+	return module.FormatBytes(float64(w.Memory))
 }
 
 func micros(us int64) string {
@@ -442,12 +618,16 @@ func cmpOr(a, b string) string {
 }
 
 // withoutStatusPolls drops workers whose current request is our own status
-// poll; showing it would put stacktop itself at the top of every table.
+// poll and blanks idle workers whose last one was; showing them would put
+// stacktop itself in every table.
 func withoutStatusPolls(ps []proc, statusPath string) []proc {
 	out := make([]proc, 0, len(ps))
 	for _, w := range ps {
-		if w.State == "Running" && statusPath != "" && strings.HasPrefix(w.URI, statusPath) {
-			continue
+		if statusPath != "" && strings.HasPrefix(w.URI, statusPath) {
+			if w.State == "Running" {
+				continue
+			}
+			w.Method, w.URI = "", "" // an idle worker's last request was our poll
 		}
 		out = append(out, w)
 	}
