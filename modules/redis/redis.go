@@ -42,6 +42,8 @@ const (
 	idMessages    = "redis.messages"
 	idStreams     = "redis.streams"
 	idConsumers   = "redis.consumers"
+	ctlChannel    = "channel"
+	allChannels   = "all"
 
 	defaultInterval = 2 * time.Second
 	minInterval     = 500 * time.Millisecond
@@ -59,10 +61,16 @@ type Module struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	rt     module.Runtime
+
+	// the channel picker of redis.messages
+	sel      string              // "all", or the one channel shown
+	seen     map[string]struct{} // channels a message was seen on
+	ctlDirty bool
+	ctlAt    time.Time
 }
 
 // New returns the redis module.
-func New() *Module { return &Module{} }
+func New() *Module { return &Module{sel: allChannels, seen: map[string]struct{}{}} }
 
 // Name implements module.Module.
 func (*Module) Name() string { return "redis" }
@@ -87,7 +95,8 @@ func (*Module) Widgets() []module.WidgetSpec {
 		{ID: idReplication, Title: "replication", Type: module.Stat, Description: "Role, replicas and their lag, or the link to the primary"},
 		{ID: idChannels, Title: "pub/sub channels", Type: module.Table, Description: "Active channels and how many clients subscribe to each"},
 		{ID: idPublish, Title: "published/s", Type: module.Sparkline, Description: "PUBLISH calls per second over time"},
-		{ID: idMessages, Title: "pub/sub messages", Type: module.LogStream, Description: "Live messages on the patterns you choose with modules.redis.pubsub_patterns (\"*\" shows all)"},
+		{ID: idMessages, Title: "pub/sub messages", Type: module.LogStream, Description: "Live messages on the patterns you choose with modules.redis.pubsub_patterns (\"*\" shows all); zoom to pick one channel",
+			Controls: []module.ControlSpec{{ID: ctlChannel, Label: "channel", Kind: module.Select, Key: "[ ]", Description: "Show only this channel"}}},
 		{ID: idStreams, Title: "streams", Type: module.Table, Description: "Streams: length, consumer groups, first and last entry"},
 		{ID: idConsumers, Title: "consumer groups", Type: module.Table, Description: "Stream consumer groups: consumers, pending entries, lag, last delivered id"},
 		{ID: idErrors, Title: "error replies", Type: module.Table, Description: "Error replies sent to clients by kind (since start)"},

@@ -21,6 +21,8 @@ type recorder struct {
 	mu       sync.Mutex
 	emits    map[string][]module.WidgetData
 	statuses []module.ModuleStatus
+	controls []module.ControlState
+	cleared  []string
 }
 
 func newRecorder() *recorder { return &recorder{emits: map[string][]module.WidgetData{}} }
@@ -34,8 +36,24 @@ func (r *recorder) Status(s module.ModuleStatus) {
 	r.statuses = append(r.statuses, s)
 	r.mu.Unlock()
 }
-func (*recorder) Control(string, string, module.ControlState) {}
-func (*recorder) Clear(string)                                {}
+func (r *recorder) Control(w, c string, st module.ControlState) {
+	r.mu.Lock()
+	r.controls = append(r.controls, st)
+	r.mu.Unlock()
+}
+func (r *recorder) Clear(id string) {
+	r.mu.Lock()
+	r.cleared = append(r.cleared, id)
+	r.mu.Unlock()
+}
+func (r *recorder) lastControl() module.ControlState {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.controls) == 0 {
+		return module.ControlState{}
+	}
+	return r.controls[len(r.controls)-1]
+}
 func (r *recorder) last(id string) module.WidgetData {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -209,7 +227,11 @@ func (s *fakeServer) serve(c net.Conn) {
 			msgs := s.push
 			s.mu.Unlock()
 			for _, m := range msgs {
-				_, _ = io.WriteString(c, "*4\r\n"+bulk("pmessage")+bulk(args[1])+bulk("orders.new")+bulk(m))
+				ch, payload := "orders.new", m
+				if a, b, ok := strings.Cut(m, "\x00"); ok { // "channel\x00payload"
+					ch, payload = a, b
+				}
+				_, _ = io.WriteString(c, "*4\r\n"+bulk("pmessage")+bulk(args[1])+bulk(ch)+bulk(payload))
 			}
 			select {} // stay subscribed; the connection ends with the test
 		default:
@@ -683,5 +705,63 @@ func TestMessagesRedacted(t *testing.T) {
 	eventually(t, func() bool { return len(rec.all(idMessages)) >= 2 }, "message")
 	if l := rec.all(idMessages)[1].(module.LogLine); strings.Contains(l.Text, "secret") || l.Text != "16 bytes" {
 		t.Errorf("pubsub_redact shows only the size: %q", l.Text)
+	}
+}
+
+func TestChannelPicker(t *testing.T) {
+	s := newServer(t)
+	s.setInfo(infoWith("", ""))
+	s.mu.Lock()
+	s.push = []string{"orders.new\x00o1", "chat\x00hi", "orders.new\x00o2", "audit\x00a1"}
+	s.mu.Unlock()
+	m, rec := start(t, s, module.Config{"pubsub_patterns": []any{"*"}}, idMessages)
+	eventually(t, func() bool { return len(rec.all(idMessages)) >= 5 }, "all messages")
+	eventually(t, func() bool { return len(rec.lastControl().Options) == 4 }, "options")
+	st := rec.lastControl()
+	if st.Value != "all" || st.Options[0] != "all" || st.Options[1] != "audit" || st.Options[3] != "orders.new" {
+		t.Errorf("all, then the channels seen by name: %+v", st)
+	}
+	m.Control(module.ControlEvent{Widget: idMessages, Control: ctlChannel, Value: "chat"})
+	if m.selected() != "chat" {
+		t.Fatal("chat selected")
+	}
+	rec.mu.Lock()
+	cleared := len(rec.cleared)
+	rec.mu.Unlock()
+	if cleared == 0 {
+		t.Error("the old lines (other channels) are cleared")
+	}
+	if st := rec.lastControl(); st.Value != "chat" {
+		t.Errorf("the picker shows the choice: %+v", st)
+	}
+	if l := rec.last(idMessages).(module.LogLine); !strings.Contains(l.Text, "only chat") {
+		t.Errorf("says what is shown: %q", l.Text)
+	}
+	m.Control(module.ControlEvent{Widget: idMessages, Control: ctlChannel, Value: "nonexistent"})
+	if m.selected() != "chat" {
+		t.Error("a channel never seen cannot be chosen")
+	}
+	m.Control(module.ControlEvent{Widget: idMessages, Control: ctlChannel, Value: "all"})
+	if m.selected() != "all" {
+		t.Error("back to all")
+	}
+}
+
+func TestMessagesOfOtherChannelsAreDropped(t *testing.T) {
+	s := newServer(t)
+	s.setInfo(infoWith("", ""))
+	s.mu.Lock()
+	s.push = []string{"chat\x00one", "orders.new\x00two"}
+	s.mu.Unlock()
+	m, rec := start(t, s, module.Config{"pubsub_patterns": []any{"*"}}, idMessages)
+	m.mu.Lock()
+	m.sel, m.seen["chat"] = "chat", struct{}{}
+	m.mu.Unlock()
+	eventually(t, func() bool { return len(rec.lastControl().Options) >= 2 }, "picker")
+	time.Sleep(300 * time.Millisecond)
+	for _, d := range rec.all(idMessages) {
+		if l := d.(module.LogLine); l.Source == "orders.new" {
+			t.Errorf("only chat is shown, got %+v", l)
+		}
 	}
 }

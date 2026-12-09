@@ -33,7 +33,7 @@ command each, so they are asked for only when shown).
 | `redis.errors` | table | error replies by kind |
 | `redis.channels` | table | active pub/sub channels with their subscribers (most subscribed first) |
 | `redis.publish` | sparkline | `PUBLISH` calls per second |
-| `redis.messages` | logstream | the live messages on the patterns you choose (below) |
+| `redis.messages` | logstream | the live messages on the patterns you choose (below); zoom to pick one channel |
 | `redis.streams` | table | streams: length, consumer groups, first and last id, age of the last entry |
 | `redis.consumers` | table | consumer groups: consumers, pending, lag, last delivered id |
 
@@ -85,6 +85,14 @@ modules:
 - Message content goes through stacktop's secret masking and is cut at 300 characters. `pubsub_redact:
   true` shows only the channel and the size.
 - Without `pubsub_patterns` the widget says how to choose and subscribes to nothing.
+
+### Pick one channel
+
+Subscribe to everything, then narrow it down while you look: focus `pub/sub messages`, press `enter` to
+zoom, and `[` / `]` step through `all` and the channels seen so far (by name, new ones appear within a
+second). The module then drops the other channels before they reach the screen, so the widget's
+history holds only that channel instead of being pushed out by a busier one. `/` still filters what
+is shown by channel or text (`/orders.new`, `re:^orders\.`).
 
 ## Streams
 

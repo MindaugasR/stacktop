@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	channelLimit   = 200 // channels asked about with PUBSUB NUMSUB
-	messageBurst   = 200 // messages shown per second; the rest are counted
-	messageMaxText = 300
+	channelLimit       = 200 // channels asked about with PUBSUB NUMSUB
+	messageBurst       = 200 // messages shown per second; the rest are counted
+	messageMaxText     = 300
+	channelPickerLimit = 200
 )
 
 // pollChannels fills redis.channels: every active channel with its subscribers.
@@ -93,6 +94,75 @@ func (m *Module) startMessages(ctx context.Context, s settings) {
 	}()
 }
 
+// Control implements module.Controllable: the channel picker of redis.messages.
+func (m *Module) Control(ev module.ControlEvent) {
+	if ev.Widget != idMessages || ev.Control != ctlChannel {
+		return
+	}
+	m.mu.Lock()
+	if ev.Value == m.sel || (ev.Value != allChannels && !m.knows(ev.Value)) {
+		m.mu.Unlock()
+		return
+	}
+	m.sel = ev.Value
+	m.mu.Unlock()
+	m.rt.Emit.Clear(idMessages) // what is on screen is from other channels
+	m.publishChannels()
+	text := "showing every channel"
+	if ev.Value != allChannels {
+		text = "showing only " + ev.Value
+	}
+	m.rt.Emit.Emit(idMessages, module.LogLine{Time: time.Now(), Level: module.LevelInfo, Source: "stacktop", Text: text})
+}
+
+func (m *Module) knows(ch string) bool {
+	_, ok := m.seen[ch]
+	return ok
+}
+
+// note remembers a channel a message arrived on, so the picker can offer it.
+func (m *Module) note(ch string) {
+	m.mu.Lock()
+	if _, ok := m.seen[ch]; !ok && len(m.seen) < channelPickerLimit {
+		m.seen[ch] = struct{}{}
+		m.ctlDirty = true
+	}
+	m.mu.Unlock()
+}
+
+// selected is the channel to show, or allChannels.
+func (m *Module) selected() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sel
+}
+
+// publishChannels sends the picker its options: all, then the channels seen, by name.
+func (m *Module) publishChannels() {
+	m.mu.Lock()
+	opts := []string{allChannels}
+	var names []string
+	for c := range m.seen {
+		names = append(names, c)
+	}
+	sort.Strings(names)
+	opts = append(opts, names...)
+	st := module.ControlState{Options: opts, Value: m.sel}
+	m.ctlDirty, m.ctlAt = false, time.Now()
+	m.mu.Unlock()
+	m.rt.Emit.Control(idMessages, ctlChannel, st)
+}
+
+// refreshPicker re-sends the options when new channels appeared, at most once a second.
+func (m *Module) refreshPicker() {
+	m.mu.Lock()
+	due := m.ctlDirty && time.Since(m.ctlAt) >= time.Second
+	m.mu.Unlock()
+	if due {
+		m.publishChannels()
+	}
+}
+
 func (b *subscriber) say(lvl module.Level, text string) {
 	b.m.rt.Emit.Emit(idMessages, module.LogLine{Time: time.Now(), Level: lvl, Source: "stacktop", Text: text})
 }
@@ -137,9 +207,24 @@ func (b *subscriber) session(ctx context.Context) error {
 			return err
 		}
 	}
+	b.m.publishChannels()
 	b.say(module.LevelInfo, "watching "+strings.Join(b.patterns, ", "))
 	stop := context.AfterFunc(ctx, func() { c.close() })
 	defer stop()
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() { // new channels reach the picker even when messages stop coming
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-sctx.Done():
+				return
+			case <-t.C:
+				b.m.refreshPicker()
+			}
+		}
+	}()
 
 	windowStart, shown, skipped := time.Now(), 0, 0
 	for {
@@ -150,6 +235,11 @@ func (b *subscriber) session(ctx context.Context) error {
 		}
 		msg, _ := v.([]any)
 		if len(msg) < 4 || asString(msg[0]) != "pmessage" {
+			continue
+		}
+		channel := asString(msg[2])
+		b.m.note(channel)
+		if sel := b.m.selected(); sel != allChannels && sel != channel {
 			continue
 		}
 		if now := time.Now(); now.Sub(windowStart) >= time.Second {
@@ -163,7 +253,7 @@ func (b *subscriber) session(ctx context.Context) error {
 			continue
 		}
 		shown++
-		b.m.rt.Emit.Emit(idMessages, module.LogLine{Time: time.Now(), Level: module.LevelInfo, Source: asString(msg[2]),
+		b.m.rt.Emit.Emit(idMessages, module.LogLine{Time: time.Now(), Level: module.LevelInfo, Source: channel,
 			Text: b.render(asString(msg[3]))})
 	}
 }
