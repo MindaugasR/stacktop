@@ -16,6 +16,8 @@ type pool struct {
 	Listen      string `json:"listen"`  // unix socket path or host:port
 	StatusPath  string `json:"status"`  // pm.status_path; empty = status page disabled
 	SlowLog     string `json:"slowlog"` // slowlog path (empty = none)
+	AccessLog   string `json:"access"`  // access.log path (empty = none)
+	ErrorLog    string `json:"errors"`  // error log: pool php error_log, else the global one
 	MaxChildren int    `json:"max"`     // pm.max_children
 	File        string `json:"file"`
 }
@@ -55,6 +57,12 @@ func parsePools(path string, data []byte) []pool {
 			cur.StatusPath = val
 		case "slowlog":
 			cur.SlowLog = strings.ReplaceAll(val, "$pool", cur.Name)
+		case "access.log":
+			if strings.HasPrefix(val, "/") {
+				cur.AccessLog = strings.ReplaceAll(val, "$pool", cur.Name)
+			}
+		case "php_admin_value[error_log]", "php_value[error_log]":
+			cur.ErrorLog = val
 		case "pm.max_children":
 			cur.MaxChildren, _ = strconv.Atoi(val)
 		}

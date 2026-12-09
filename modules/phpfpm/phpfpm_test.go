@@ -518,3 +518,106 @@ func TestMicrosAndHumanSeconds(t *testing.T) {
 		t.Error("humanSeconds")
 	}
 }
+
+// ---- access and error logs ----
+
+func TestParseAccess(t *testing.T) {
+	l := parseAccess(`10.0.0.1 -  09/Dec/2026:18:21:14 +0000 "GET /index.php" 502`, "www")
+	if l.Level != module.LevelError || l.Source != "www" {
+		t.Errorf("%+v", l)
+	}
+	l = parseAccess(`127.0.0.1 - [09/Dec/2026:18:21:14 +0000] "GET /x.php" 404 12ms`, "www")
+	if l.Level != module.LevelWarn || l.Time.Year() != 2026 || strings.Contains(l.Text, "[09/Dec") {
+		t.Errorf("%+v", l)
+	}
+	if l := parseAccess(`127.0.0.1 - [09/Dec/2026:18:21:14 +0000] "GET /x.php" 200`, "w"); l.Level != module.LevelInfo {
+		t.Errorf("%+v", l)
+	}
+	if l := parseAccess(`custom format line`, "w"); l.Level != module.LevelInfo || l.Text != "custom format line" {
+		t.Errorf("%+v", l)
+	}
+}
+
+func TestParseError(t *testing.T) {
+	cases := []struct {
+		in    string
+		level module.Level
+	}{
+		{"[09-Dec-2026 18:21:14] WARNING: [pool www] server reached pm.max_children setting (4)", module.LevelWarn},
+		{"[09-Dec-2026 18:21:14] ERROR: unable to bind listening socket", module.LevelError},
+		{"[09-Dec-2026 18:21:14] NOTICE: ready to handle connections", module.LevelInfo},
+		{"[09-Dec-2026 18:21:14 UTC] PHP Fatal error:  Uncaught Exception in /x.php:3", module.LevelError},
+		{"[09-Dec-2026 18:21:14 UTC] PHP Warning:  Undefined variable $a", module.LevelWarn},
+		{"[09-Dec-2026 18:21:14 UTC] PHP Deprecated:  foo", module.LevelInfo},
+	}
+	for _, c := range cases {
+		l := parseError(c.in, "www")
+		if l.Level != c.level || l.Time.Year() != 2026 || strings.HasPrefix(l.Text, "[") {
+			t.Errorf("%q -> %+v", c.in, l)
+		}
+	}
+}
+
+func TestPoolLogPathsAndGlobalErrorLog(t *testing.T) {
+	conf := "[www]\nlisten = /x.sock\npm.status_path = /status\naccess.log = /var/log/$pool.access.log\n"
+	ps := parsePools("/etc/php/8.1/fpm/pool.d/www.conf", []byte(conf))
+	if ps[0].AccessLog != "/var/log/www.access.log" || ps[0].ErrorLog != "" {
+		t.Errorf("%+v", ps[0])
+	}
+	if got := parseGlobalErrorLog([]byte("[global]\npid = /run/x.pid\nerror_log = /var/log/php8.1-fpm.log ; c\n")); got != "/var/log/php8.1-fpm.log" {
+		t.Errorf("%q", got)
+	}
+	if parseGlobalErrorLog([]byte("[global]\nerror_log = syslog\n")) != "" || parseGlobalErrorLog([]byte("error_log = /x\n")) != "" {
+		t.Error("syslog and non-global are not files")
+	}
+	files := map[string]string{"/etc/php/8.1/fpm/pool.d/www.conf": conf, "/etc/php/8.1/fpm/php-fpm.conf": "[global]\nerror_log = /var/log/php8.1-fpm.log\n"}
+	d := New().Detect(context.Background(), services.FakeEnv{Procs: []string{"php-fpm8.1"}, Files: files})
+	pools, _ := decodePools(d.Details["pools"])
+	if len(pools) != 1 || pools[0].ErrorLog != "/var/log/php8.1-fpm.log" {
+		t.Errorf("%+v", pools)
+	}
+}
+
+func TestAccessAndErrorLogsFollowed(t *testing.T) {
+	f := newFakeFPM(t, []byte(`{"pool":"www","process manager":"dynamic","accepted conn":1}`))
+	dir := t.TempDir()
+	acc, errl := filepath.Join(dir, "access.log"), filepath.Join(dir, "error.log")
+	os.WriteFile(acc, nil, 0o644)
+	os.WriteFile(errl, nil, 0o644)
+	cfg := module.Config{"pools": encodePools([]pool{{Name: "www", Label: "www", Listen: f.listen, StatusPath: "/status", AccessLog: acc, ErrorLog: errl}})}
+	_, rec := start(t, cfg, idPool, idAccess, idErrors)
+	eventually(t, func() bool { return rec.count(idPool) >= 1 }, "poll")
+	time.Sleep(200 * time.Millisecond)
+	os.WriteFile(acc, []byte("1.2.3.4 - [09/Dec/2026:18:21:14 +0000] \"GET /a\" 500\n"), 0o644)
+	os.WriteFile(errl, []byte("[09-Dec-2026 18:21:14] ERROR: boom\n"), 0o644)
+	eventually(t, func() bool { return rec.count(idAccess) >= 1 && rec.count(idErrors) >= 1 }, "log lines")
+	if l := rec.last(idAccess).(module.LogLine); l.Level != module.LevelError {
+		t.Errorf("%+v", l)
+	}
+	if l := rec.last(idErrors).(module.LogLine); l.Level != module.LevelError || l.Text != "ERROR: boom" {
+		t.Errorf("%+v", l)
+	}
+}
+
+func TestMissingLogsSaySo(t *testing.T) {
+	f := newFakeFPM(t, []byte(`{"pool":"www","process manager":"dynamic","accepted conn":1}`))
+	_, rec := start(t, poolCfg(f), idPool, idAccess, idErrors)
+	eventually(t, func() bool { return rec.count(idAccess) >= 1 && rec.count(idErrors) >= 1 }, "explanations")
+	if l := rec.last(idAccess).(module.LogLine); !strings.Contains(l.Text, "access.log") {
+		t.Errorf("%+v", l)
+	}
+}
+
+func TestStatusPollFilter(t *testing.T) {
+	skip := statusPoll("/status")
+	for _, l := range []string{`1 - "GET /status" 200`, `1 - "GET /status?json&full" 200`} {
+		if !skip(l) {
+			t.Errorf("%q should be skipped", l)
+		}
+	}
+	for _, l := range []string{`1 - "GET /statusx" 200`, `1 - "GET /app?u=/status" 200`, `1 - "GET /slow.php" 200`} {
+		if skip(l) {
+			t.Errorf("%q should be kept", l)
+		}
+	}
+}
