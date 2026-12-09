@@ -1,0 +1,17 @@
+# A machine that runs containers: what is running, what it costs, what it says.
+# Needs access to the Docker socket (member of the `docker` group, or rootless).
+#   enter on a container opens it; docker.logs follows the chosen one.
+pages:
+  - name: containers
+    rows:
+      - widgets: [system.cpu, system.memory, system.disk]
+      - widgets: [docker.containers:2, docker.logs:2]
+  - name: system
+    rows:
+      - widgets: [system.processes]
+      - widgets: [system.network]
+
+modules:
+  docker:
+    interval: 3s
+    show_stopped: false

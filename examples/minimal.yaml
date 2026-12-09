@@ -1,0 +1,9 @@
+# Minimal: one page, the machine's health and the logs.
+# Use it as a starting point: add widgets from docs/widgets.md.
+# Run:  stacktop --config minimal.yaml
+pages:
+  - name: overview
+    rows:
+      - widgets: [system.cpu, system.memory, system.disk]
+      - widgets: [system.network]
+      - widgets: [logs.stream]

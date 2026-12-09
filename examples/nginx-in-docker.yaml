@@ -1,0 +1,29 @@
+# nginx in a Docker container.
+# stacktop reads nginx's log files, so the container has to write them to a
+# directory the host can read. In docker-compose:
+#
+#   nginx:
+#     volumes:
+#       - ./logs/nginx:/var/log/nginx
+#
+# and add $request_time to log_format to see how long requests take:
+#
+#   log_format timed '$remote_addr - $remote_user [$time_local] "$request" '
+#                    '$status $body_bytes_sent "$http_referer" "$http_user_agent" $request_time';
+#   access_log /var/log/nginx/access.log timed;
+#
+# Logs written to /dev/stdout (the official image's default) cannot be read.
+pages:
+  - name: web
+    rows:
+      - widgets: [nginx.requests:2, nginx.status]
+      - widgets: [nginx.traffic, nginx.slowest]
+      - widgets: [nginx.errors]
+
+modules:
+  nginx:
+    access_log: /home/you/Projects/stack/logs/nginx/access.log
+    error_log: /home/you/Projects/stack/logs/nginx/error.log
+    # tell stacktop the format when it cannot read nginx.conf (it is in the container)
+    log_format: '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" $request_time'
+    ignore_paths: ["/health"]

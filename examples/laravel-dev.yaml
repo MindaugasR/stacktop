@@ -1,0 +1,42 @@
+# Your own machine while developing a PHP / Laravel app: every request, every query,
+# every error, in one place. Heavier than production, meant for a laptop.
+#
+# Before use:
+#   - nginx: add $request_time to log_format to see durations (docs/modules/nginx.md)
+#   - php-fpm: pm.status_path = /status (docs/modules/phpfpm.md)
+#   - MySQL: see mysql-in-docker.yaml if it runs in a container
+# Replace the laravel.log path with your project's.
+preset: dev
+
+pages:
+  - name: requests
+    rows:
+      - widgets: [nginx.requests:2, nginx.status]
+      - widgets: [nginx.slowest, nginx.errors]
+      - widgets: [logs.stream]
+  - name: database
+    rows:
+      - widgets: [mysql.queries:2, mysql.stats]
+      - widgets: [mysql.history]
+      - widgets: [mysql.slow, mysql.errors]
+  - name: php
+    rows:
+      - widgets: [phpfpm.pool, phpfpm.workers:2]
+      - widgets: [phpfpm.slow, phpfpm.errors]
+
+zoom:
+  mysql.queries:                  # enter on running queries
+    pages:
+      - name: now
+        rows:
+          - widgets: [mysql.queries]
+          - widgets: [mysql.history, mysql.locks]
+      - name: why slow
+        rows:
+          - widgets: [mysql.digest, mysql.sizes]
+
+modules:
+  logs:
+    sources:
+      - auto
+      - /home/you/Projects/shop/storage/logs/laravel.log
