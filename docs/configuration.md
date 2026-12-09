@@ -1,23 +1,85 @@
-# Configuration
+# Configuration reference
 
-Precedence, later wins: built-in defaults → preset → `/etc/stacktop/config.yaml` →
-`~/.config/stacktop/config.yaml` (honors `XDG_CONFIG_HOME`) → `--config path` → CLI flags.
+stacktop works without a config file. Write one when you want your own layout, a
+different theme, or to tell a module where something lives (a database in a
+container, a log in a custom place). Start from an example in
+[`examples/`](../examples) when there is one for your setup.
 
-- Scalars (`theme`, `ui.max_fps`, …): the last layer that sets them wins.
-- `pages`: replaced as a whole by the last layer that defines them.
-- `modules.<name>`: merged key by key.
-- Unknown keys are errors, so typos are reported with the file name.
+A config file is YAML. A typo in a key is an error with the file name, never silently ignored.
 
-Widgets are written `module.widget` or `module.widget:N` (relative width). Widgets of modules that
-were not detected are skipped in presets, but kept in user-defined pages.
+## Where it is read from
 
-See [SPEC.md](../SPEC.md) §7 and `presets/default.yaml`.
+Later wins:
+
+1. built-in defaults
+2. the preset (`--preset`, or `preset:` below)
+3. `/etc/stacktop/config.yaml`
+4. `~/.config/stacktop/config.yaml` (honors `XDG_CONFIG_HOME`)
+5. the file given with `--config path`
+6. command-line flags
+
+How layers combine:
+
+| Key | Merge |
+|---|---|
+| `preset`, `theme`, `ui.*`, `tv.*` | the last layer that sets it wins |
+| `pages` | replaced as a whole by the last layer that defines it |
+| `zoom` | merged key by key; the same key in a later layer replaces that entry |
+| `modules.<name>` | merged key by key |
+
+Run `stacktop doctor` to see which files were found and loaded.
+
+## Every top-level key
+
+```yaml
+preset: prod        # default | prod | dev   (default: default)
+theme: dark         # dark | light | tv      (default: dark)
+
+ui:
+  max_fps: 4        # redraw rate limit, 1..30 (default: 4)
+
+tv:
+  rotate: 20s       # reserved for TV mode page rotation; accepted, not used yet
+
+pages: []           # your dashboard, see below; empty = the preset's
+zoom: {}            # screens behind enter, see zoom-views.md
+modules: {}         # per-module settings, see below
+```
+
+| Key | Meaning |
+|---|---|
+| `preset` | starting layout, see [Presets](#presets). Same as `--preset` |
+| `theme` | colours. `:theme dark\|light\|tv\|plain` switches it while running |
+| `ui.max_fps` | how often the screen may redraw. Higher costs CPU, lower makes it feel sluggish |
+| `pages` | the screens of your dashboard |
+| `zoom` | what `enter` opens on a widget or module, see [zoom views](zoom-views.md) |
+| `modules` | settings for each module |
+
+## Pages
+
+A page is a named screen made of rows; a row is a list of widgets that share its width.
+
+```yaml
+pages:
+  - name: overview            # shown in the header; switch with 1-9
+    rows:
+      - widgets: [system.cpu, system.memory, system.disk]
+      - widgets: [nginx.requests:2, nginx.status]   # :2 = twice as wide as the others
+      - widgets: [logs.stream]
+  - name: database
+    rows:
+      - widgets: [mysql.stats, mysql.queries]
+      - widgets: [mysql.slow, mysql.errors]
+```
+
+- A widget is `module.widget`, optionally `:N` for relative width (default 1). All widgets are listed in [widgets.md](widgets.md).
+- Your `pages` replace the preset's. Widgets of modules that were **not detected** are skipped in presets but **kept in your pages**: you asked for them, so e.g. a MySQL in a container still shows (configure it under `modules.mysql`).
+- An unknown widget id or an empty row is reported under *Layout warnings* in `?` help and in `stacktop doctor`.
 
 ## Presets
 
-`--preset default|prod|dev` (or `preset:` in a config file) picks the starting layout.
-Widgets of modules that were not detected on the server are left out, so one
-preset fits every server.
+`--preset default|prod|dev` or `preset:` picks the starting layout. Widgets of modules not
+detected on the server are left out, so one preset fits every server.
 
 | Preset | For | Shows |
 |---|---|---|
@@ -25,23 +87,94 @@ preset fits every server.
 | `prod` | a server people depend on | health, saturation, slow queries/requests and errors; no per-request tables, slower polling (cheap) |
 | `dev` | your own machine | every request and every finished query, access logs, workers, top URLs; faster polling |
 
-`prod` and `dev` come with `zoom:` screens, e.g. `enter` on `running queries`
-opens a database screen with locks, errors, slow queries and top statements
-([zoom views](zoom-views.md)). Anything you write in your own config replaces
-the preset's `pages` (and `zoom` entries with the same key).
+`prod` and `dev` come with `zoom:` screens: `enter` on `running queries` opens a database screen
+with locks, errors, slow queries and top statements. Anything you write in your config replaces the
+preset's `pages` (and any `zoom` entry with the same key).
+
+`:preset <name>` switches while running (the preset's layout alone; your files' `pages` are not reapplied).
+
+## Modules
+
+Every module has its own section under `modules:`. All keys are optional: modules detect what they
+can. Only set what detection gets wrong or cannot know (credentials, a database in a container).
+
+```yaml
+modules:
+  nginx:
+    access_log: /var/log/nginx/access.log
+    slow_threshold: 500ms
+  mysql:
+    host: 127.0.0.1:3306
+    user: stacktop
+    password: "…"
+  system:
+    intervals: { cpu: 1s, memory: 2s }
+```
+
+| Module | Keys | Details |
+|---|---|---|
+| `system` | `disk_path`, `intervals.{cpu,memory,disk,network,processes}` | [system](modules/system.md) |
+| `nginx` | `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold` | [nginx](modules/nginx.md) |
+| `phpfpm` | `listen`, `status_path`, `slowlog`, `access_log`, `error_log`, `max_children`, `pool`, `interval` | [phpfpm](modules/phpfpm.md) |
+| `mysql` | `dsn`, `cnf`, `user`, `password`, `socket`, `host`, `redact_literals`, `interval`, `history_interval`, `history_min` | [mysql](modules/mysql.md) |
+| `docker` | `socket`, `interval`, `show_stopped` | [docker](modules/docker.md) |
+| `systemd` | `watch`, `interval`, `show_all` | [systemd](modules/systemd.md) |
+| `logs` | `sources` | [logs](modules/logs.md) |
+
+Durations are written `500ms`, `2s`, `1m`. Each module states its minimum; a smaller value is refused.
+`:interval <module> <duration>` changes a module's `interval` for the current session only.
+
+Passwords: prefer `cnf:` (a `~/.my.cnf` kept `chmod 600`) or the module's own file over writing a
+password into a config that other people can read. `stacktop doctor` never prints credentials.
 
 ## Filtering a panel
 
-`/` opens an input line at the bottom for the focused panel (inside a zoom, for
-the focused panel of that zoom). It filters as you type:
+`/` opens an input line at the bottom for the focused panel (inside a zoom, for the focused panel
+of that zoom). It filters as you type:
 
 - plain text: case-insensitive substring;
-- `re:` prefix: a regular expression, e.g. `re:5\d\d|timeout` (an invalid one shows
-  everything and says so).
+- `re:` prefix: a regular expression, e.g. `re:5\d\d|timeout` (an invalid one shows everything and says so).
 
-Tables are searched row by row (all cells together), logs by source and text,
-key/value panels by key and value. `enter` keeps the filter (the panel title
-shows `/text`), `esc` removes it; typing `/` again edits it. The filter is
-remembered per widget, also when you switch pages or open a zoom. Logs are
-searched through everything stacktop still keeps (the last 500 lines), not just
-what fits on screen.
+Tables are searched row by row (all cells together), logs by source and text, key/value panels by
+key and value. `enter` keeps the filter (the panel title shows `/text`), `esc` removes it; typing
+`/` again edits it. The filter is remembered per widget, also when you switch pages or open a zoom.
+Logs are searched through everything stacktop still keeps (the last 500 lines), not just what fits
+on screen.
+
+## Keys and commands
+
+| Key | Action |
+|---|---|
+| `tab` / `shift+tab` | next / previous panel (inside a zoom: its panels) |
+| `enter` / `esc` | open the focused panel / back one level; `»` in a title = more behind it |
+| `1`-`9` | switch page |
+| `/` | filter the focused panel |
+| `p` | pause / resume updates |
+| `:` | command line |
+| `?` | help |
+| `q`, `ctrl+c` | quit |
+
+Commands (`:help` lists them):
+
+| Command | Does |
+|---|---|
+| `:<module>` | opens all widgets of a module (`:mysql`, `:docker`, …), or your `zoom:` screens for it |
+| `:modules` | lists modules and their state |
+| `:preset <name>` | switches layout |
+| `:theme dark\|light\|tv\|plain` | switches colours |
+| `:interval <module\|cpu\|memory\|disk\|network\|processes> <duration>` | collects more or less often until you quit |
+| `:q` | quit |
+
+## Command line
+
+```
+stacktop [command] [--option value]
+
+  (none)    start the dashboard
+  doctor    print what was detected, which config loaded and which files are readable
+  version   print the version
+  help      this text
+
+  --config <file>    config file (highest-precedence file)
+  --preset <name>    layout preset
+```
