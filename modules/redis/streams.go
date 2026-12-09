@@ -45,7 +45,7 @@ func (p *poller) findStreams() ([]string, error) {
 	var out []string
 	cursor, seen := "0", 0
 	for {
-		raw, err := p.c.do("SCAN", cursor, "TYPE", "stream", "COUNT", "500")
+		raw, err := p.c.Do("SCAN", cursor, "TYPE", "stream", "COUNT", "500")
 		if err != nil {
 			return nil, err
 		}
@@ -81,7 +81,7 @@ func (p *poller) pollStreams() {
 	cg := module.TableData{Columns: []module.Column{{Title: "STREAM"}, {Title: "GROUP"}, {Title: "CONSUMERS", Align: module.AlignRight},
 		{Title: "PENDING", Align: module.AlignRight}, {Title: "LAG", Align: module.AlignRight}, {Title: "LAST DELIVERED"}}}
 	for _, name := range names {
-		raw, err := p.c.do("XINFO", "STREAM", name)
+		raw, err := p.c.Do("XINFO", "STREAM", name)
 		if err != nil {
 			continue // gone since the scan, or not a stream
 		}
@@ -99,7 +99,7 @@ func (p *poller) pollStreams() {
 		if si.groups == 0 {
 			continue
 		}
-		graw, err := p.c.do("XINFO", "GROUPS", name)
+		graw, err := p.c.Do("XINFO", "GROUPS", name)
 		if err != nil {
 			continue
 		}

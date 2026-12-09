@@ -74,7 +74,7 @@ func (s slowEntry) command(redact bool, mask func(string) string) string {
 }
 
 func (p *poller) pollSlow() {
-	raw, err := p.c.do("SLOWLOG", "GET", strconv.Itoa(max(p.s.slowKeep, 1)))
+	raw, err := p.c.Do("SLOWLOG", "GET", strconv.Itoa(max(p.s.slowKeep, 1)))
 	if err != nil {
 		var se serverError
 		if errors.As(err, &se) && !p.slowInit {
@@ -106,7 +106,7 @@ func (p *poller) pollSlow() {
 }
 
 func (p *poller) pollClients() {
-	raw, err := p.c.do("CLIENT", "LIST")
+	raw, err := p.c.Do("CLIENT", "LIST")
 	if err != nil {
 		var se serverError
 		if errors.As(err, &se) {

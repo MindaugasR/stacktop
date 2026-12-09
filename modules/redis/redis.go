@@ -265,7 +265,7 @@ type poller struct {
 
 func (p *poller) drop() {
 	if p.c != nil {
-		p.c.close()
+		p.c.Close()
 		p.c = nil
 	}
 }
@@ -278,11 +278,11 @@ func (p *poller) connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := c.auth(p.s.user, p.s.pass); err != nil {
-		c.close()
+	if err := c.Auth(p.s.user, p.s.pass); err != nil {
+		c.Close()
 		return err
 	}
-	_, _ = c.do("CLIENT", "SETNAME", "stacktop") // so it shows as itself in the client list; ignored when not allowed
+	_, _ = c.Do("CLIENT", "SETNAME", "stacktop") // so it shows as itself in the client list; ignored when not allowed
 	p.c = c
 	return nil
 }
@@ -306,13 +306,13 @@ func (p *poller) poll(ctx context.Context) error {
 	if err := p.connect(ctx); err != nil {
 		return err
 	}
-	raw, err := p.c.do("INFO", "everything")
+	raw, err := p.c.Do("INFO", "everything")
 	if err != nil {
 		var se serverError
 		if !errors.As(err, &se) {
 			return err
 		}
-		if raw, err = p.c.do("INFO"); err != nil { // an older server or a restricted ACL
+		if raw, err = p.c.Do("INFO"); err != nil { // an older server or a restricted ACL
 			return err
 		}
 	}

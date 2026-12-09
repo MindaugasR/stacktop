@@ -20,7 +20,7 @@ const (
 // pollChannels fills redis.channels: every active channel with its subscribers.
 func (p *poller) pollChannels(in info) {
 	td := module.TableData{Columns: []module.Column{{Title: "CHANNEL"}, {Title: "SUBSCRIBERS", Align: module.AlignRight}}}
-	raw, err := p.c.do("PUBSUB", "CHANNELS")
+	raw, err := p.c.Do("PUBSUB", "CHANNELS")
 	if err != nil {
 		p.emit(idChannels, refused("channels", err))
 		return
@@ -41,7 +41,7 @@ func (p *poller) pollChannels(in info) {
 	}
 	var chs []ch
 	if len(names) > 0 {
-		reply, err := p.c.do(append([]string{"PUBSUB", "NUMSUB"}, names...)...)
+		reply, err := p.c.Do(append([]string{"PUBSUB", "NUMSUB"}, names...)...)
 		if err != nil {
 			p.emit(idChannels, refused("channels", err))
 			return
@@ -193,23 +193,23 @@ func (b *subscriber) session(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer c.close()
-	if err := c.auth(b.s.user, b.s.pass); err != nil {
+	defer c.Close()
+	if err := c.Auth(b.s.user, b.s.pass); err != nil {
 		return err
 	}
-	_, _ = c.do("CLIENT", "SETNAME", "stacktop-subscriber")
-	if _, err := c.do(append([]string{"PSUBSCRIBE"}, b.patterns...)...); err != nil {
+	_, _ = c.Do("CLIENT", "SETNAME", "stacktop-subscriber")
+	if _, err := c.Do(append([]string{"PSUBSCRIBE"}, b.patterns...)...); err != nil {
 		return err
 	}
 	// The reply to PSUBSCRIBE is one confirmation per pattern; the first was read by do.
 	for i := 1; i < len(b.patterns); i++ {
-		if _, err := c.read(); err != nil {
+		if _, err := c.Read(); err != nil {
 			return err
 		}
 	}
 	b.m.publishChannels()
 	b.say(module.LevelInfo, "watching "+strings.Join(b.patterns, ", "))
-	stop := context.AfterFunc(ctx, func() { c.close() })
+	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -228,8 +228,8 @@ func (b *subscriber) session(ctx context.Context) error {
 
 	windowStart, shown, skipped := time.Now(), 0, 0
 	for {
-		_ = c.c.SetReadDeadline(time.Time{}) // wait as long as it takes
-		v, err := c.read()
+		c.SetReadDeadline(time.Time{}) // wait as long as it takes
+		v, err := c.Read()
 		if err != nil {
 			return err
 		}
