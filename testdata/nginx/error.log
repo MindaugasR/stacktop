@@ -1,0 +1,5 @@
+2026/01/02 03:04:05 [error] 1234#1234: *5 connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.7, server: example.com, request: "GET / HTTP/1.1", upstream: "http://127.0.0.1:9000/", host: "example.com"
+2026/01/02 03:04:06 [warn] 1234#1234: *6 an upstream response is buffered to a temporary file /var/lib/nginx/fastcgi/1
+2026/01/02 03:04:07 [notice] 1#1: signal process started
+2026/01/02 03:04:08 [crit] 1234#1234: *7 SSL_do_handshake() failed
+a continuation line without a timestamp
