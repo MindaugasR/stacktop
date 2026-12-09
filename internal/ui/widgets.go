@@ -288,15 +288,20 @@ func renderTableFloor(th Theme, d module.TableData, w, h int, floor []int) []str
 	return normalize(lines, w, h)
 }
 
-func renderLogs(th Theme, logs []module.LogLine, w, h int) []string {
+// maxWrapLines caps how many rows one log entry may take when wrapped.
+const maxWrapLines = 15
+
+// renderLogs shows the newest entries that fit. With wrap, a long entry takes
+// several rows, its text kept to the right of the time (and source) so those
+// columns stay intact; without it every entry is one row, cut with an ellipsis.
+func renderLogs(th Theme, logs []module.LogLine, w, h int, wrap bool) []string {
 	if len(logs) == 0 {
 		return renderWaiting(th, w, h)
 	}
 	if len(logs) > h {
 		logs = logs[len(logs)-h:]
 	}
-	lines := make([]string, 0, len(logs))
-	for _, l := range logs {
+	block := func(l module.LogLine) []string {
 		sev := l.Severity
 		if sev == module.SevNone {
 			sev = levelSeverity(l.Level)
@@ -306,14 +311,44 @@ func renderLogs(th Theme, logs []module.LogLine, w, h int) []string {
 		if l.Source != "" && w >= 60 {
 			src = fit(l.Source, 12) + " "
 		}
-		textW := max(w-len(prefix)-lipgloss.Width(src), 0)
-		lines = append(lines, th.Muted.Render(prefix+src)+th.Sev(sev).Render(fit(l.Text, textW)))
+		head := lipgloss.Width(prefix) + lipgloss.Width(src)
+		textW := max(w-head, 0)
+		if !wrap {
+			return []string{th.Muted.Render(prefix+src) + th.Sev(sev).Render(fit(l.Text, textW))}
+		}
+		parts := wrapText(l.Text, textW, maxWrapLines)
+		rows := make([]string, len(parts))
+		for i, p := range parts {
+			lead := strings.Repeat(" ", head)
+			if i == 0 {
+				lead = th.Muted.Render(prefix + src)
+			}
+			rows[i] = lead + th.Sev(sev).Render(fit(p, textW))
+		}
+		return rows
 	}
-	return normalize(lines, w, h)
+	var out []string // newest first while collecting
+	for i := len(logs) - 1; i >= 0; i-- {
+		b := block(logs[i])
+		if len(out)+len(b) > h {
+			if len(out) == 0 { // one entry taller than the panel: show its start
+				b = b[:h]
+			} else {
+				break
+			}
+		}
+		for j := len(b) - 1; j >= 0; j-- {
+			out = append(out, b[j])
+		}
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return normalize(out, w, h)
 }
 
 // renderWidget dispatches on the snapshot's type.
-func renderWidget(th Theme, s core.WidgetSnapshot, w, h int, floor []int) []string {
+func renderWidget(th Theme, s core.WidgetSnapshot, w, h int, floor []int, wrap bool) []string {
 	switch s.Type {
 	case module.Gauge:
 		return renderGauge(th, s.Gauge, w, h)
@@ -324,7 +359,7 @@ func renderWidget(th Theme, s core.WidgetSnapshot, w, h int, floor []int) []stri
 	case module.Table:
 		return renderTableFloor(th, s.Table, w, h, floor)
 	case module.LogStream:
-		return renderLogs(th, s.Logs, w, h)
+		return renderLogs(th, s.Logs, w, h, wrap)
 	}
 	return blank(w, h)
 }
