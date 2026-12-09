@@ -1,0 +1,30 @@
+# stacktop preset: default
+# Same schema as a user config. Widgets of modules that were not detected on
+# this server are skipped silently.
+preset: default
+theme: dark
+
+ui:
+  max_fps: 4
+
+pages:
+  - name: overview
+    rows:
+      # health at a glance
+      - widgets: [system.cpu, system.memory, system.disk, system.network]
+      # what is happening now
+      - widgets: [nginx.requests:2, nginx.traffic:1, nginx.status:1]
+      # details when something is wrong
+      - widgets: [nginx.errors, logs.stream]
+  - name: processes
+    rows:
+      - widgets: [system.processes]
+
+modules:
+  system:
+    intervals:
+      cpu: 1s
+      network: 1s
+      memory: 2s
+      disk: 10s
+      processes: 3s

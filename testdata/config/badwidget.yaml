@@ -1,0 +1,4 @@
+pages:
+  - name: x
+    rows:
+      - widgets: [cpu, system.memory:0]
