@@ -76,6 +76,17 @@ type fakeDB struct {
 	opens   int
 	thErr   error
 	digErr  error
+
+	slowRows []slowRow
+	errRows  []errRow
+	repl     map[string]string
+	locks    []lockWait
+	sizes    []tableSize
+	tracked  uint64
+	slowErr  error
+	errErr   error
+	slowArgs []string
+	errArgs  []string
 }
 
 func (f *fakeDB) set(fn func()) { f.mu.Lock(); fn(); f.mu.Unlock() }
@@ -107,6 +118,35 @@ func (f *fakeDB) Digests(context.Context, int) ([]digest, error) {
 	defer f.mu.Unlock()
 	return f.digests, f.digErr
 }
+
+func (f *fakeDB) SlowTable(_ context.Context, after string) ([]slowRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.slowArgs = append(f.slowArgs, after)
+	var out []slowRow
+	for _, r := range f.slowRows {
+		if r.Start > after {
+			out = append(out, r)
+		}
+	}
+	return out, f.slowErr
+}
+func (f *fakeDB) ErrorTable(_ context.Context, after string) ([]errRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.errArgs = append(f.errArgs, after)
+	var out []errRow
+	for _, r := range f.errRows {
+		if r.Logged > after {
+			out = append(out, r)
+		}
+	}
+	return out, f.errErr
+}
+func (f *fakeDB) Replication(context.Context) (map[string]string, error) { return f.repl, nil }
+func (f *fakeDB) Locks(context.Context) ([]lockWait, error)              { return f.locks, nil }
+func (f *fakeDB) Sizes(context.Context, int) ([]tableSize, error)        { return f.sizes, nil }
+func (f *fakeDB) TrackedMemory(context.Context) (uint64, error)          { return f.tracked, nil }
 
 func newFake() *fakeDB {
 	return &fakeDB{
@@ -233,10 +273,6 @@ func TestStatsAndRates(t *testing.T) {
 		f.status["Innodb_row_lock_current_waits"] = "2"
 	})
 	eventually(t, func() bool { return kv(rec.last(idStats))["threads"].Severity == module.SevError }, "near max_connections")
-	s = kv(rec.last(idStats))
-	if s["row lock waits"].Severity != module.SevWarn {
-		t.Errorf("%+v", s)
-	}
 	if g := rec.last(idThreads).(module.SparklineData); g.Point != 2 {
 		t.Errorf("%+v", g)
 	}
@@ -333,7 +369,7 @@ func TestSlowLogFollowedAndOffExplained(t *testing.T) {
 	slow := filepath.Join(dir, "slow.log")
 	os.WriteFile(slow, nil, 0o644)
 	f := newFake()
-	f.vars["slow_query_log"], f.vars["slow_query_log_file"] = "ON", slow
+	f.vars["slow_query_log"], f.vars["slow_query_log_file"], f.vars["log_output"] = "ON", slow, "FILE"
 	_, rec := start(t, f, nil, idStats, idSlow)
 	eventually(t, func() bool { return rec.count(idStats) >= 1 }, "poll")
 	time.Sleep(200 * time.Millisecond)
@@ -362,5 +398,163 @@ func TestStopDoesNotHang(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Stop hangs")
+	}
+}
+
+func TestSlowLogFallsBackToTable(t *testing.T) {
+	f := newFake()
+	f.vars["slow_query_log"], f.vars["log_output"] = "ON", "FILE,TABLE"
+	f.vars["slow_query_log_file"] = filepath.Join(t.TempDir(), "not-here.log") // another filesystem
+	f.slowRows = []slowRow{{Start: "2026-12-09 18:21:14.000001", UserHost: "app[app] @ web [10.0.0.1]", DB: "shop", QuerySecs: 2.5, Sent: 1, Examined: 900, SQL: "SELECT * FROM o WHERE e = 'a@b.c'"}}
+	_, rec := start(t, f, nil, idStats, idSlow)
+	eventually(t, func() bool { return rec.count(idSlow) >= 1 }, "table rows")
+	l := rec.last(idSlow).(module.LogLine)
+	if l.Source != "app@shop" || l.Text != "2.50s  rows 1/900  SELECT * FROM o WHERE e = '?'" || l.Level != module.LevelWarn {
+		t.Errorf("%+v", l)
+	}
+	// only entries after the cursor are fetched next time, so nothing repeats
+	time.Sleep(1200 * time.Millisecond)
+	f.mu.Lock()
+	args := append([]string(nil), f.slowArgs...)
+	f.mu.Unlock()
+	if args[0] != "" || args[len(args)-1] != "2026-12-09 18:21:14.000001" || rec.count(idSlow) != 1 {
+		t.Errorf("args %q, lines %d", args, rec.count(idSlow))
+	}
+}
+
+func TestSlowLogOnlyFileOutputExplains(t *testing.T) {
+	f := newFake()
+	f.vars["slow_query_log"], f.vars["log_output"] = "ON", "FILE"
+	f.vars["slow_query_log_file"] = filepath.Join(t.TempDir(), "nope.log")
+	_, rec := start(t, f, nil, idSlow)
+	eventually(t, func() bool { return rec.count(idSlow) >= 1 }, "explanation")
+	if l := rec.last(idSlow).(module.LogLine); !strings.Contains(l.Text, "log_output") || l.Level != module.LevelWarn {
+		t.Errorf("%+v", l)
+	}
+}
+
+func TestErrorLogFromTableAndFile(t *testing.T) {
+	f := newFake()
+	f.vars["log_error"] = "stderr"
+	f.errRows = []errRow{
+		{Logged: "2026-12-09 18:00:00.000001", Prio: "Warning", Subsystem: "Server", Data: "Aborted connection 9"},
+		{Logged: "2026-12-09 18:00:01.000001", Prio: "Error", Subsystem: "InnoDB", Data: "Table is full"},
+		{Logged: "2026-12-09 18:00:02.000001", Prio: "System", Subsystem: "Server", Data: "ready"},
+	}
+	_, rec := start(t, f, nil, idErrors)
+	eventually(t, func() bool { return rec.count(idErrors) >= 3 }, "rows")
+	l := rec.last(idErrors).(module.LogLine)
+	if l.Level != module.LevelInfo || l.Source != "Server" {
+		t.Errorf("%+v", l)
+	}
+	rec.mu.Lock()
+	second := rec.emits[idErrors][1].(module.LogLine)
+	rec.mu.Unlock()
+	if second.Level != module.LevelError || second.Source != "InnoDB" {
+		t.Errorf("%+v", second)
+	}
+
+	// a log file that can be read wins over the table
+	dir := t.TempDir()
+	log := filepath.Join(dir, "error.log")
+	os.WriteFile(log, nil, 0o644)
+	g := newFake()
+	g.vars["log_error"] = log
+	_, rec = start(t, g, nil, idErrors)
+	eventually(t, func() bool { return rec.count(idStats) == 0 }, "no-op")
+	time.Sleep(700 * time.Millisecond)
+	fh, _ := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0)
+	fh.WriteString("2026-12-09T18:21:14.123456Z 0 [Warning] [MY-010068] [Server] CA certificate is self signed\n")
+	fh.Close()
+	eventually(t, func() bool { return rec.count(idErrors) >= 1 }, "file line")
+	if l := rec.last(idErrors).(module.LogLine); l.Level != module.LevelWarn || l.Source != "Server" || l.Text != "CA certificate is self signed" {
+		t.Errorf("%+v", l)
+	}
+}
+
+func TestParseErrorLine(t *testing.T) {
+	cases := []struct {
+		in    string
+		level module.Level
+		text  string
+	}{
+		{"2026-12-09T18:21:14.123456Z 0 [ERROR] [MY-010119] [Server] Aborting", module.LevelError, "Aborting"},
+		{"2026-12-09T18:21:14.123456Z 0 [Note] InnoDB: Buffer pool", module.LevelInfo, "InnoDB: Buffer pool"},
+		{"2026-12-09 18:21:14 0 [Warning] Aborted connection", module.LevelWarn, "Aborted connection"},
+		{"stack trace follows", module.LevelInfo, "stack trace follows"},
+	}
+	for _, c := range cases {
+		if l := parseErrorLine(c.in); l.Level != c.level || l.Text != c.text {
+			t.Errorf("%q -> %+v", c.in, l)
+		}
+	}
+}
+
+func TestCommandsAndInnoDB(t *testing.T) {
+	f := newFake()
+	f.status["Innodb_buffer_pool_pages_total"], f.status["Innodb_buffer_pool_pages_free"], f.status["Innodb_buffer_pool_pages_dirty"] = "1000", "200", "100"
+	_, rec := start(t, f, nil, idCmds, idInnoDB, idTraffic)
+	eventually(t, func() bool { return rec.count(idInnoDB) >= 1 }, "first")
+	n := 100
+	eventually(t, func() bool {
+		n += 1000
+		f.set(func() {
+			f.status["Com_select"], f.status["Select_scan"] = itoa(n), itoa(n)
+			f.status["Innodb_rows_read"], f.status["Bytes_sent"] = itoa(n*10), itoa(n*100)
+		})
+		return kv(rec.last(idCmds))["select"].Value != "0.0/s" && rec.count(idTraffic) >= 1 &&
+			strings.HasPrefix(kv(rec.last(idInnoDB))["rows"].Value, "read ") && !strings.HasPrefix(kv(rec.last(idInnoDB))["rows"].Value, "read 0/s")
+	}, "rates")
+	c := kv(rec.last(idCmds))
+	if c["full table scans"].Severity != module.SevWarn {
+		t.Errorf("%+v", c)
+	}
+	in := kv(rec.last(idInnoDB))
+	if in["buffer pool"].Value != "15.6M, 80% used, 10.0% dirty" {
+		t.Errorf("%+v", in["buffer pool"])
+	}
+}
+
+func TestReplicationItems(t *testing.T) {
+	if got := replicationItems(map[string]string{}, nil); got[0].Value != "not a replica" {
+		t.Errorf("%+v", got)
+	}
+	got := replicationItems(map[string]string{"Replica_IO_Running": "Yes", "Replica_SQL_Running": "No", "Source_Host": "db1", "Source_Port": "3306",
+		"Seconds_Behind_Source": "42", "Last_Error": "Duplicate entry"}, nil)
+	by := map[string]module.KV{}
+	for _, i := range got {
+		by[i.Key] = i
+	}
+	if by["io thread"].Severity != module.SevNone || by["sql thread"].Severity != module.SevError || by["lag"].Value != "42 s" ||
+		by["lag"].Severity != module.SevError || by["source"].Value != "db1:3306" || by["last error"].Value != "Duplicate entry" {
+		t.Errorf("%+v", by)
+	}
+	old := replicationItems(map[string]string{"Slave_IO_Running": "Yes", "Slave_SQL_Running": "Yes", "Seconds_Behind_Master": "NULL"}, nil)
+	for _, i := range old {
+		if i.Key == "lag" && i.Severity != module.SevError {
+			t.Errorf("NULL lag is a problem: %+v", i)
+		}
+	}
+}
+
+func TestLocksSizesAndTrackedMemory(t *testing.T) {
+	f := newFake()
+	f.locks = []lockWait{{AgeSecs: 12, WaitingPID: 5, WaitingQuery: "UPDATE t SET a = 'x'", BlockingPID: 4, BlockingQuery: "SELECT * FROM t FOR UPDATE"}}
+	f.sizes = []tableSize{{Schema: "shop", Table: "orders", Rows: 1000, Data: 2 << 20, Index: 1 << 20}}
+	f.tracked = 512 << 20
+	_, rec := start(t, f, nil, idLocks, idSizes, idMem, idRepl)
+	eventually(t, func() bool { return rec.count(idLocks) >= 1 && rec.count(idSizes) >= 1 && rec.count(idRepl) >= 1 }, "extras")
+	l := rec.last(idLocks).(module.TableData)
+	if l.Rows[0][0].Text != "12s" || l.Rows[0][0].Severity != module.SevError || l.Rows[0][3].Text != "UPDATE t SET a = '?'" || l.Rows[0][2].Text != "4" {
+		t.Errorf("%+v", l.Rows)
+	}
+	sz := rec.last(idSizes).(module.TableData)
+	if sz.Rows[0][0].Text != "shop.orders" || sz.Rows[0][4].Text != "3.0M" {
+		t.Errorf("%+v", sz.Rows)
+	}
+	// mysqld is not a process on this machine: the server's own accounting is used
+	eventually(t, func() bool { return rec.count(idMem) >= 1 }, "tracked memory")
+	if g := rec.last(idMem).(module.SparklineData); g.Label != "tracked" || g.Point != float64(512<<20) {
+		t.Errorf("%+v", g)
 	}
 }

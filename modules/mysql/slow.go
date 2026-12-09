@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stacktop/stacktop/internal/services"
 	"github.com/stacktop/stacktop/pkg/module"
 )
 
@@ -122,15 +121,13 @@ type slowFollower struct {
 	done   chan struct{}
 }
 
-func (m *Module) followSlow(ctx context.Context, path string, redactSQL bool) *slowFollower {
+func (m *Module) followSlow(ctx context.Context, path string, redactSQL bool) (*slowFollower, error) {
 	fctx, cancel := context.WithCancel(ctx)
 	f := &slowFollower{path: path, cancel: cancel, done: make(chan struct{})}
 	lines, err := m.rt.Services.Tail(fctx, path, module.TailOptions{})
 	if err != nil {
 		cancel()
-		close(f.done)
-		m.rt.Emit.Emit(idSlow, module.LogLine{Level: module.LevelWarn, Text: services.DescribeFileError(path, err)})
-		return f
+		return nil, err
 	}
 	go func() {
 		defer close(f.done)
@@ -156,7 +153,7 @@ func (m *Module) followSlow(ctx context.Context, path string, redactSQL bool) *s
 			}
 		}
 	}()
-	return f
+	return f, nil
 }
 
 func (f *slowFollower) stop() {
