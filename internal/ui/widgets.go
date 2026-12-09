@@ -306,7 +306,7 @@ func renderLogs(th Theme, logs []module.LogLine, w, h int, wrap bool) []string {
 		if sev == module.SevNone {
 			sev = levelSeverity(l.Level)
 		}
-		prefix := l.Time.Format("15:04:05") + " "
+		prefix := l.Time.Local().Format("15:04:05") + " "
 		src := ""
 		if l.Source != "" && w >= 60 {
 			src = fit(l.Source, 12) + " "
