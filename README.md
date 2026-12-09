@@ -38,6 +38,7 @@ Copy an example, change what you like:
 | [`laravel-dev.yaml`](examples/laravel-dev.yaml) | your own machine while developing |
 | [`mysql-in-docker.yaml`](examples/mysql-in-docker.yaml) | MySQL in a container |
 | [`nginx-in-docker.yaml`](examples/nginx-in-docker.yaml) | nginx in a container |
+| [`redis-in-docker.yaml`](examples/redis-in-docker.yaml) | Redis in a container or elsewhere |
 | [`docker-host.yaml`](examples/docker-host.yaml) | a machine that runs containers |
 | [`database-focus.yaml`](examples/database-focus.yaml) | a database workbench behind `enter` |
 | [`tv.yaml`](examples/tv.yaml) | a wall screen |
@@ -54,7 +55,7 @@ Copy an example, change what you like:
 - [Troubleshooting](docs/troubleshooting.md)
 - Modules: [system](docs/modules/system.md), [logs](docs/modules/logs.md),
   [nginx](docs/modules/nginx.md), [phpfpm](docs/modules/phpfpm.md), [mysql](docs/modules/mysql.md),
-  [docker](docs/modules/docker.md), [systemd](docs/modules/systemd.md)
+  [redis](docs/modules/redis.md), [docker](docs/modules/docker.md), [systemd](docs/modules/systemd.md)
 - [SPEC.md](SPEC.md): design and roadmap
 
 ## Keys

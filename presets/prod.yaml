@@ -26,6 +26,11 @@ pages:
     rows:
       - widgets: [phpfpm.pool, phpfpm.active, phpfpm.rate]
       - widgets: [phpfpm.slow, phpfpm.errors]
+  - name: cache
+    rows:
+      - widgets: [redis.stats, redis.ops:2, redis.memory]
+      - widgets: [redis.keys, redis.commands:2]
+      - widgets: [redis.slowlog]
   - name: services
     rows:
       - widgets: [docker.containers]

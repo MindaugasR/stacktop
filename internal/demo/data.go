@@ -2,6 +2,7 @@ package demo
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/MindaugasR/stacktop/pkg/module"
@@ -35,6 +36,18 @@ func (g *gen) points(time.Time) {
 	g.spark("phpfpm.memory", module.FormatBytes(pm), pm, "B")
 	pc := g.wave(55, 30, 37, 0)
 	g.spark("phpfpm.cpu", fmt.Sprintf("%.0f%%", pc), pc, "%")
+	rops := g.wave(5200, 2500, 38, 0)
+	g.spark("redis.ops", fmt.Sprintf("%.1fk ops/s", rops/1000), rops, "ops/s")
+	rm := g.wave(412e6, 8e6, 70, 0)
+	g.spark("redis.memory", module.FormatBytes(rm)+" / 1.0G", rm, "B")
+	rc := g.wave(38, 6, 30, 0)
+	g.spark("redis.clients", fmt.Sprintf("%.0f clients", rc), rc, "")
+	rh := math.Min(g.wave(96, 3, 45, 0), 100)
+	g.spark("redis.hitrate", fmt.Sprintf("%.0f%% hits", rh), rh, "%")
+	rn := g.wave(3.1e6, 1.2e6, 33, 0)
+	g.spark("redis.network", module.FormatBytes(rn)+"/s", rn, "B/s")
+	rcpu := g.wave(24, 12, 41, 0)
+	g.spark("redis.cpu", fmt.Sprintf("%.0f%%", rcpu), rcpu, "%")
 	pq := g.wave(1.2, 1.2, 28, 0)
 	if g.n%9 > 5 {
 		pq = 0
@@ -117,6 +130,23 @@ func (g *gen) snapshots(now time.Time) {
 	g.emit("phpfpm.pools", tbl([]string{"POOL", ">BUSY", ">QUEUE", ">REQ/s", ">SLOW", ">MEM"},
 		[]string{"www", "6/20", "0", "38", "17", "1.9G"}, []string{"admin", "1/5", "0", "2", "0", "210M"}))
 
+	g.emit("redis.stats", stat("server", "redis 7.2.4 (standalone)", "role", "master", "uptime", "21d 4h", "clients", "38 (0 blocked)",
+		"ops/s", fmt.Sprintf("%.1fk", g.wave(5200, 2500, 38, 0)/1000), "hit rate", "96%", "memory", "412M / 1.0G", "keys", "1.2M", "evicted", "0", "expired", "88k", "rejected", "0"))
+	g.emit("redis.keys", tbl([]string{"DB", ">KEYS", ">EXPIRES", ">AVG TTL"},
+		[]string{"db0", "1.1M", "860k", "2h 14m"}, []string{"db1", "82k", "0", "-"}, []string{"db2", "3.1k", "3.1k", "9m 40s"}))
+	g.emit("redis.commands", tbl([]string{"COMMAND", ">CALLS", ">PER CALL", ">TOTAL", ">SHARE", ">FAILED"},
+		[]string{"GET", "412M", "2µs", "14m", "38.2%", "0"}, []string{"ZADD", "8.1M", "41µs", "5.5m", "15.1%", "0"},
+		[]string{"HGETALL", "22M", "12µs", "4.4m", "12.0%", "0"}, []string{"SET", "61M", "3µs", "3.0m", "8.3%", "2"},
+		[]string{"EVALSHA", "1.9M", "92µs", "2.9m", "7.9%", "17"}))
+	g.emit("redis.clientlist", tbl([]string{">ID", "ADDRESS", "NAME", ">AGE", ">IDLE", ">DB", "LAST COMMAND", ">MEMORY"},
+		[]string{"4412", "10.0.0.5:51120", "worker-1", "3d 2h", "0s", "0", "get", "22K"},
+		[]string{"4413", "10.0.0.5:51122", "worker-2", "3d 2h", "0s", "0", "zadd", "22K"},
+		[]string{"4510", "10.0.0.9:40318", "horizon", "1d 1h", "1s", "1", "blpop", "36K"},
+		[]string{"9001", "127.0.0.1:55012", "stacktop", "9m 2s", "0s", "0", "client|list", "23K"}))
+	g.emit("redis.memory.info", stat("used", "412M", "resident (rss)", "468M", "peak", "611M", "dataset", "380M", "fragmentation", "1.14", "maxmemory", "1.0G", "policy", "allkeys-lru", "lazyfree pending", "0"))
+	g.emit("redis.persistence", stat("last save", "4m 12s ago", "changes since", "1.2k", "background save", "ok", "saving now", "no", "append-only file", "yes", "aof write", "ok"))
+	g.emit("redis.replication", stat("role", "master", "replicas", "1", "replica", "10.0.0.9:6379 online lag 0s"))
+	g.emit("redis.errors", tbl([]string{"ERROR", ">COUNT"}, []string{"ERR", "17"}, []string{"WRONGTYPE", "3"}))
 	g.emit("docker.containers", tbl([]string{"NAME", "IMAGE", "STATUS", ">CPU%", ">MEM", ">MEM%"},
 		[]string{"shop-php", "shop/php:8.3-fpm", "Up 3 days", fmt.Sprintf("%.1f", g.wave(40, 15, 30, 0)), "412M", "5.1"},
 		[]string{"shop-nginx", "nginx:1.28", "Up 3 days", "2.1", "38M", "0.5"},
@@ -178,6 +208,7 @@ func (g *gen) logs(t time.Time) {
 	line("phpfpm.access", "www", module.LevelInfo, g.pick([]string{"GET /products/42 200 41ms 6M", "POST /api/orders 201 96ms 8M", "GET /api/cart 200 22ms 4M"}))
 	line("logs.stream", g.pick([]string{"laravel.log", "syslog", "nginx.error"}), module.LevelInfo,
 		g.pick([]string{"local.INFO: order 8123 paid", "Started Session 412 of User deploy.", "queue: processed App\\Jobs\\SendInvoice in 212ms", "cron: (www-data) CMD (php artisan schedule:run)"}))
+	line("redis.slowlog", g.pick([]string{"worker-1", "horizon"}), module.LevelWarn, g.pick([]string{"  12.4ms  HGETALL user:session:8123", "  31.0ms  ZRANGE leaderboard … (3 more)", " 104.2ms  EVALSHA … (4 more)"}))
 	line("docker.logs", "shop-php", module.LevelInfo, g.pick([]string{"[INFO] request handled in 41ms", "[INFO] cache hit products:42", "[INFO] queue: job done"}))
 	line("system.network.conns", "tcp", module.LevelInfo, g.pick([]string{"open  10.0.0.5:51120 → :443 eth0", "close 10.0.0.9:44018 → :3306 eth0", "open  203.0.113.7:60400 → :443 eth0"}))
 }

@@ -4,6 +4,8 @@ Every widget id you can put in `pages` or `zoom`. Types: **table**, **logstream*
 lines), **sparkline** (a graph over time), **gauge** (a bar), **stat** (key/value pairs).
 *In presets* lists where it is shown by default; an empty cell means you add it yourself.
 
+This file is generated: `go run ./internal/docshots widgets`.
+
 ## docker
 
 | Widget | Type | Shows | In presets |
@@ -64,6 +66,26 @@ lines), **sparkline** (a graph over time), **gauge** (a bar), **stat** (key/valu
 | `phpfpm.cpu` | sparkline | CPU used by the pool's workers over time (100% = one core) |  |
 | `phpfpm.queue` | sparkline | Requests waiting for a worker over time |  |
 | `phpfpm.errors` | logstream | php-fpm and PHP errors | prod, dev |
+
+## redis
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `redis.stats` | stat | Version, role, uptime, clients, operations/s, hit rate, memory, keys, evictions | prod, dev |
+| `redis.ops` | sparkline | Commands processed per second over time | prod, dev |
+| `redis.memory` | sparkline | Memory used by the dataset and overhead over time (against maxmemory when set) | prod, dev |
+| `redis.clients` | sparkline | Client connections over time |  |
+| `redis.hitrate` | sparkline | Share of key lookups that found the key, over time |  |
+| `redis.network` | sparkline | Bytes received plus sent per second |  |
+| `redis.cpu` | sparkline | CPU used by the server (100% = one core) |  |
+| `redis.keys` | table | Databases that hold keys: keys, keys with an expiry, average time to live | prod, dev |
+| `redis.commands` | table | Commands by total time since the server started: calls, time per call, failures |  |
+| `redis.slowlog` | logstream | Commands that exceeded slowlog-log-slower-than, newest last | prod, dev |
+| `redis.clientlist` | table | Connected clients: address, name, age, idle time, last command |  |
+| `redis.memory.info` | stat | Used, resident and peak memory, fragmentation, maxmemory and eviction policy |  |
+| `redis.persistence` | stat | Last save, changes since, background save status, append-only file |  |
+| `redis.replication` | stat | Role, replicas and their lag, or the link to the primary |  |
+| `redis.errors` | table | Error replies sent to clients by kind (since start) |  |
 
 ## system
 

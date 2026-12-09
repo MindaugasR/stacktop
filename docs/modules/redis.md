@@ -1,0 +1,75 @@
+# redis
+
+Watches a Redis, Valkey or KeyDB server: how busy it is, how much memory it holds, who is
+connected, what is slow and what the keyspace looks like. It only sends read-only commands
+(`INFO`, `SLOWLOG GET`, `CLIENT LIST`) and names its own connection `stacktop`.
+
+Detected when a `redis-server`, `valkey-server`, `redis-stack-server` or `keydb-server` process runs,
+or a socket exists at one of the usual paths (`/var/run/redis/redis-server.sock`, `/run/redis/redis.sock`,
+`/tmp/redis.sock`). A server in a container is not seen from the host: set `addr` (below); widgets you
+list in your own `pages` show even when detection says "not found".
+
+## Widgets
+
+Pick what you want; only the widgets on screen are fetched (the slow log and the client list cost a
+command each, so they are asked for only when shown).
+
+| Widget | Type | Shows |
+|---|---|---|
+| `redis.stats` | stat | version, role, uptime, clients, ops/s, hit rate, memory, keys, evicted, expired, rejected |
+| `redis.ops` | sparkline | commands per second |
+| `redis.memory` | sparkline | memory used (against `maxmemory` when set) |
+| `redis.clients` | sparkline | connected clients |
+| `redis.hitrate` | sparkline | share of key lookups that found the key (recent, not since start) |
+| `redis.network` | sparkline | bytes in plus out per second |
+| `redis.cpu` | sparkline | CPU used by the server (100% = one core) |
+| `redis.keys` | table | databases with keys, keys with expiry, average time to live |
+| `redis.commands` | table | commands by total time: calls, time per call, share, failures |
+| `redis.slowlog` | logstream | commands over `slowlog-log-slower-than`, with the client |
+| `redis.clientlist` | table | clients by recent activity: address, name, age, idle, last command, memory |
+| `redis.memory.info` | stat | used, resident, peak, dataset, fragmentation, maxmemory, eviction policy |
+| `redis.persistence` | stat | last save, changes since, background save status, append-only file |
+| `redis.replication` | stat | role, replicas and their lag, or the link to the primary |
+| `redis.errors` | table | error replies by kind |
+
+The `dev` and `prod` presets have a `cache` page with the first group.
+
+Colours: memory above 90% of `maxmemory`, blocked clients and evictions are yellow; rejected connections,
+a failed background save, a replica link that is down are red.
+
+## Config (`modules.redis`)
+
+```yaml
+modules:
+  redis:
+    addr: 127.0.0.1:6379          # host:port, or a socket path like /run/redis/redis.sock
+    username: ""                  # ACL user (Redis 6+), optional
+    password: ""                  # or password_file, or the REDISCLI_AUTH environment variable
+    password_file: /home/you/.config/stacktop/redis.pass   # one line, chmod 600
+    tls: false                    # connect with TLS
+    interval: 2s                  # minimum 500ms
+    redact_values: true           # slow log shows the command and its key, not the values
+    slowlog_entries: 25           # how many slow log entries are asked for
+    clients_limit: 30             # rows in the client list
+    commands_limit: 15            # rows in the busiest-commands table
+```
+
+`addr` defaults to the socket detection found, else `127.0.0.1:6379`.
+
+## Access
+
+Plain Redis needs nothing. With a password stacktop logs in with `AUTH`; the account only needs
+permission for `INFO`, `SLOWLOG` and `CLIENT` (Redis ACL: `+info +slowlog +client|list +client|setname`).
+Without them the widget says what was refused instead of staying empty.
+
+## Privacy
+
+`SLOWLOG` shows the arguments of slow commands, which can be values you would not want on a screen. By
+default stacktop shows only the command and its key (`SET session:42 … (2 more)`), and never the
+arguments of `AUTH`, `HELLO`, `MIGRATE`, `ACL` or `CONFIG`. `redact_values: false` shows them, still
+passed through stacktop's secret masking.
+
+## Redis in Docker
+
+Publish the port (`-p 127.0.0.1:6379:6379`) and set `addr`: see
+[`examples/redis-in-docker.yaml`](../../examples/redis-in-docker.yaml).
