@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // diagMsg builds one netlink SOCK_DIAG_BY_FAMILY message the way the kernel does.

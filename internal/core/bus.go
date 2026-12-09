@@ -6,8 +6,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/stacktop/stacktop/internal/services"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // Default ring sizes (SPEC §3.6).

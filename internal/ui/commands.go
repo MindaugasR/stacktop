@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stacktop/stacktop/internal/layout"
+	"github.com/MindaugasR/stacktop/internal/layout"
 )
 
 // Actions are what `:` commands may change outside the UI. Any may be nil; the

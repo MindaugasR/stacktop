@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stacktop/stacktop/internal/config"
-	"github.com/stacktop/stacktop/internal/core"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/internal/config"
+	"github.com/MindaugasR/stacktop/internal/core"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 type fakeReg struct {

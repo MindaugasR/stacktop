@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // Detail widgets are shown below their parent when it is zoomed with Enter.

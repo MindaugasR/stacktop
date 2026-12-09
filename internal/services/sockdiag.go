@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // The kernel's sock_diag netlink interface is what `ss -i` reads: per-socket

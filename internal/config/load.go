@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/stacktop/stacktop/presets"
+	"github.com/MindaugasR/stacktop/presets"
 )
 
 // SystemPath is the system-wide config file.

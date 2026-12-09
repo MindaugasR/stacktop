@@ -10,15 +10,15 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/stacktop/stacktop/internal/config"
-	"github.com/stacktop/stacktop/internal/core"
-	"github.com/stacktop/stacktop/internal/layout"
-	"github.com/stacktop/stacktop/internal/services"
-	"github.com/stacktop/stacktop/internal/ui"
-	"github.com/stacktop/stacktop/pkg/module"
-	"github.com/stacktop/stacktop/presets"
+	"github.com/MindaugasR/stacktop/internal/config"
+	"github.com/MindaugasR/stacktop/internal/core"
+	"github.com/MindaugasR/stacktop/internal/layout"
+	"github.com/MindaugasR/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/internal/ui"
+	"github.com/MindaugasR/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/presets"
 
-	_ "github.com/stacktop/stacktop/modules/all"
+	_ "github.com/MindaugasR/stacktop/modules/all"
 )
 
 // version is set at build time: -ldflags "-X main.version=v0.1.0".

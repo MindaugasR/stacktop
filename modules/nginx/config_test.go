@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stacktop/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/internal/services"
 )
 
 func parse(t *testing.T, src string) []directive {

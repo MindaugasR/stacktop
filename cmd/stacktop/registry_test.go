@@ -1,10 +1,10 @@
 package main
 
 import (
-	"github.com/stacktop/stacktop/internal/config"
+	"github.com/MindaugasR/stacktop/internal/config"
 	"testing"
 
-	"github.com/stacktop/stacktop/internal/core"
+	"github.com/MindaugasR/stacktop/internal/core"
 )
 
 func mustRegistry(t *testing.T) *core.Registry {

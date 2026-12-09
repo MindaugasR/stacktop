@@ -7,8 +7,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/stacktop/stacktop/internal/core"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/internal/core"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 var plain = NewTheme("plain")

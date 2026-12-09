@@ -4,8 +4,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/stacktop/stacktop/internal/core"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/internal/core"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // filter is what the user typed after `/`: plain text (case-insensitive

@@ -5,7 +5,7 @@ package ui
 import (
 	"charm.land/lipgloss/v2"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // Theme maps semantic roles to styles (SPEC §6.2). ANSI palette colors are

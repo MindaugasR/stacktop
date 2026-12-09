@@ -2,11 +2,11 @@
 package all
 
 import (
-	_ "github.com/stacktop/stacktop/modules/docker"
-	_ "github.com/stacktop/stacktop/modules/logs"
-	_ "github.com/stacktop/stacktop/modules/mysql"
-	_ "github.com/stacktop/stacktop/modules/nginx"
-	_ "github.com/stacktop/stacktop/modules/phpfpm"
-	_ "github.com/stacktop/stacktop/modules/system"
-	_ "github.com/stacktop/stacktop/modules/systemd"
+	_ "github.com/MindaugasR/stacktop/modules/docker"
+	_ "github.com/MindaugasR/stacktop/modules/logs"
+	_ "github.com/MindaugasR/stacktop/modules/mysql"
+	_ "github.com/MindaugasR/stacktop/modules/nginx"
+	_ "github.com/MindaugasR/stacktop/modules/phpfpm"
+	_ "github.com/MindaugasR/stacktop/modules/system"
+	_ "github.com/MindaugasR/stacktop/modules/systemd"
 )

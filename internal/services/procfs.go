@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // cacheTTL: several modules asking for the same file within this window share

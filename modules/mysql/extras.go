@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // pollExtras feeds the widgets that need their own queries. Each one runs only

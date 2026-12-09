@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // directive is one nginx config statement, with its block if it has one.

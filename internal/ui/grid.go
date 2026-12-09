@@ -1,8 +1,8 @@
 package ui
 
 import (
-	"github.com/stacktop/stacktop/internal/layout"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/internal/layout"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // Responsive breakpoints (SPEC §6.5).

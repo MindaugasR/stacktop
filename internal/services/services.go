@@ -6,7 +6,7 @@ import (
 	"context"
 	"net/netip"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // Services implements module.Services.

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stacktop/stacktop/internal/services"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 func TestDetectLevelFixtures(t *testing.T) {

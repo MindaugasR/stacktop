@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stacktop/stacktop/internal/services"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // A plainFollower tails one log file line by line into one widget. The access

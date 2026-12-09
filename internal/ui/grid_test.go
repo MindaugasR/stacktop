@@ -3,8 +3,8 @@ package ui
 import (
 	"testing"
 
-	"github.com/stacktop/stacktop/internal/layout"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/internal/layout"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 func testTypes(id string) module.WidgetType {

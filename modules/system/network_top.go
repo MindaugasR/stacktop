@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 const maxTopRows = 25
