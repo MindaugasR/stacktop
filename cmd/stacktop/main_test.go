@@ -95,3 +95,22 @@ func TestPresetsOnlyNameRealWidgets(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorPrintsModulesAndNeverFails(t *testing.T) {
+	var out bytes.Buffer
+	if code := doctor(&out, "", ""); code != 0 {
+		t.Errorf("code %d:\n%s", code, out.String())
+	}
+	for _, want := range []string{"Configuration", "Modules", "system", "Layout:"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestUnknownCommand(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"bogus"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "unknown command") {
+		t.Errorf("code %d: %s", code, errb.String())
+	}
+}
