@@ -65,6 +65,12 @@ func TestDocsAndExamplesAreValidConfig(t *testing.T) {
 	for _, f := range ex {
 		b, _ := os.ReadFile(f)
 		check(filepath.Base(f), string(b))
+		if _, err := config.Load(config.LoadOptions{ExplicitPath: f}); err != nil {
+			t.Errorf("%s does not load: %v", filepath.Base(f), err)
+		}
+	}
+	if len(ex) < 5 {
+		t.Errorf("examples/ has only %d files", len(ex))
 	}
 }
 

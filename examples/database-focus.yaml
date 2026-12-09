@@ -1,0 +1,22 @@
+# Your main screen shows one line about the database; enter opens a whole
+# database workbench behind it (zoom views: docs/zoom-views.md).
+pages:
+  - name: overview
+    rows:
+      - widgets: [system.cpu, system.memory, system.disk]
+      - widgets: [mysql.queries:2, mysql.stats]     # enter on queries -> the screens below
+      - widgets: [logs.stream]
+
+zoom:
+  mysql.queries:
+    pages:
+      - name: now
+        rows:
+          - widgets: [mysql.queries]
+          - widgets: [mysql.history, mysql.locks]
+      - name: slow
+        rows:
+          - widgets: [mysql.slow, mysql.errors]
+      - name: where is the time
+        rows:
+          - widgets: [mysql.digest, mysql.sizes]

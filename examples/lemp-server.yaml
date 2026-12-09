@@ -1,0 +1,31 @@
+# A LEMP server (nginx + php-fpm + MySQL on the same machine), watched in production.
+# Calm and cheap: slow things and errors, no per-request tables.
+#
+# Before use:
+#   - php-fpm: set  pm.status_path = /status  in the pool, and a slowlog
+#     (request_slowlog_timeout = 3s) to see slow requests. See docs/modules/phpfpm.md
+#   - MySQL: create the read-only user from docs/modules/mysql.md, then put its
+#     password in ~/.my.cnf under [client] (chmod 600), not in this file
+#   - logs: add your user to the group that reads them:  sudo usermod -aG adm $USER
+# Check what is found and what is not:  stacktop doctor
+preset: prod
+ui:
+  max_fps: 2
+
+pages:
+  - name: overview
+    rows:
+      - widgets: [system.cpu, system.memory, system.disk, system.network]
+      - widgets: [nginx.status, nginx.traffic:2, phpfpm.pool, mysql.stats]
+      - widgets: [mysql.slow, phpfpm.slow, nginx.errors]
+  - name: services
+    rows:
+      - widgets: [systemd.services]
+      - widgets: [system.processes]
+
+modules:
+  systemd:
+    watch: [nginx, mysql, php8.3-fpm, redis-server, cron]   # your service names
+  nginx:
+    ignore_paths: ["/health", "/static/*"]    # keep noise out of the numbers
+    slow_threshold: 1s

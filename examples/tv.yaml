@@ -1,0 +1,11 @@
+# For a wall screen: few, big widgets, high contrast. Keyboard still works.
+theme: tv
+ui:
+  max_fps: 2
+
+pages:
+  - name: status
+    rows:
+      - widgets: [system.cpu, system.memory]
+      - widgets: [nginx.status, nginx.traffic:2]
+      - widgets: [nginx.errors]

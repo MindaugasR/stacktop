@@ -1,0 +1,31 @@
+# MySQL / MariaDB / Percona running in a Docker container.
+# stacktop runs on the host and cannot see inside the container, so it is told
+# where to connect. Detection says "not found"; widgets you list here still show.
+#
+# Before use:
+#   - the container must publish a port:  docker run -p 127.0.0.1:3306:3306 ...
+#   - create a read-only user (docs/modules/mysql.md); from the host it connects as
+#     'stacktop'@'%' or the Docker gateway address, not 'localhost'
+#   - keep the password out of this file: put it in a ~/.my.cnf-style file
+#       [client]
+#       user=stacktop
+#       password=...
+#     (chmod 600) and point `cnf:` at it
+pages:
+  - name: database
+    rows:
+      - widgets: [mysql.stats, mysql.queries:2]
+      - widgets: [mysql.history]
+      - widgets: [mysql.slow, mysql.errors]
+  - name: more
+    rows:
+      - widgets: [mysql.qps, mysql.traffic, mysql.innodb]
+      - widgets: [mysql.digest, mysql.sizes]
+
+modules:
+  mysql:
+    host: 127.0.0.1:3306
+    cnf: /home/you/.config/stacktop/mysql.cnf
+    interval: 2s
+    # slow log / error log: read from mysql.slow_log and performance_schema when
+    # the files are inside the container (log_output must include TABLE for slow_log)
