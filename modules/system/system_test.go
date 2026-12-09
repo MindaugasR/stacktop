@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,30 @@ type recorder struct {
 	mu       sync.Mutex
 	emits    map[string][]module.WidgetData
 	statuses []module.ModuleStatus
+	controls map[string]module.ControlState // widget id + "/" + control id
+	cleared  []string
+}
+
+func (r *recorder) Control(widgetID, controlID string, st module.ControlState) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.controls == nil {
+		r.controls = map[string]module.ControlState{}
+	}
+	r.controls[widgetID+"/"+controlID] = st
+}
+
+func (r *recorder) Clear(widgetID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.cleared = append(r.cleared, widgetID)
+	delete(r.emits, widgetID)
+}
+
+func (r *recorder) control(widgetID, controlID string) module.ControlState {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.controls[widgetID+"/"+controlID]
 }
 
 func newRecorder() *recorder { return &recorder{emits: map[string][]module.WidgetData{}} }
@@ -69,6 +94,15 @@ func edit(t *testing.T, root, file, old, new string) {
 	}
 }
 
+// fakeAddrs matches the addresses used in testdata/proc/net/tcp*.
+func fakeAddrs() (map[string][]netip.Addr, error) {
+	return map[string][]netip.Addr{
+		"eth0": {netip.MustParseAddr("10.0.0.5"), netip.MustParseAddr("2001:db8::5")},
+		"eth1": {netip.MustParseAddr("192.168.1.20")},
+		"lo":   {netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1")},
+	}, nil
+}
+
 type fx struct {
 	rt   module.Runtime
 	rec  *recorder
@@ -79,7 +113,7 @@ type fx struct {
 func newFx(t *testing.T, cfg module.Config, widgets ...string) *fx {
 	root := procCopy(t)
 	clk := &services.FakeClock{T: time.Unix(1_700_000_000, 0)}
-	svc := services.New(services.Options{ProcRoot: root, Clock: clk})
+	svc := services.New(services.Options{ProcRoot: root, Clock: clk, IfaceAddrs: fakeAddrs})
 	t.Cleanup(func() { svc.Close() })
 	rec := newRecorder()
 	return &fx{rt: module.Runtime{Config: cfg, Widgets: widgets, Emit: rec, Services: svc, Log: module.NopLogger{}}, rec: rec, clk: clk, root: root}

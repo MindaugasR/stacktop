@@ -133,6 +133,8 @@ type WidgetSpec struct {
     Type        WidgetType // Table, LogStream, Sparkline, Gauge, Stat
     Description string
     DefaultIn   []string   // presets that include it by default: "default", "dev"
+    Detail      []string   // companion widgets shown under this one when it is zoomed (§5.5)
+    Controls    []ControlSpec // selectors, toggles and actions of the zoomed widget (§5.5)
 }
 
 type Runtime struct {
@@ -146,6 +148,13 @@ type Runtime struct {
 type Emitter interface {
     Emit(widgetID string, data WidgetData)
     Status(s ModuleStatus) // OK, Warn, Down + short message; shown in the header
+    Control(widgetID, controlID string, st ControlState) // publish a control's options / value (§5.5)
+    Clear(widgetID string)                                // drop a widget's data when a control makes it stale
+}
+
+// Optional: implemented by modules that declare Controls.
+type Controllable interface {
+    Control(ev ControlEvent) // called one event at a time from the module's own goroutine; must return promptly
 }
 ```
 
@@ -181,6 +190,23 @@ type Services interface {
 ```
 
 If both `nginx` and `logs` follow `/var/log/nginx/access.log`, the file is tailed once and fanned out.
+
+### 5.5 Zoom views and controls
+
+Modules stay declarative: they say *what* can be shown and controlled, the core draws it and handles the keys, so every module looks and behaves alike and themes / `NO_COLOR` apply everywhere.
+
+- **Detail widgets.** `Enter` on a widget zooms it. Widgets listed in `WidgetSpec.Detail` are drawn below it (side by side from 100 columns). They have no `DefaultIn`; the scheduler treats them as visible, and so the module collects them, only while the parent is zoomed. `tab` / `shift+tab` still move to the next widget and its details.
+- **Controls.** `WidgetSpec.Controls` declares controls of the zoomed widget, drawn in a bar under it:
+
+  | Kind | Keys | State | Examples |
+  |---|---|---|---|
+  | `Select` | two: previous, next (`[ ]`) | `Options` + `Value`, published by the module because the options depend on the server | network interface, database, virtual host |
+  | `Toggle` | one | `On` | errors only, hide idle |
+  | `Action` | one | none | a one-shot command (see §11 for writes) |
+
+  Keys the core uses (`q p ? / : e ctrl+c`, `1`–`9`, `tab`, `enter`, `esc`) are rejected when the registry is built, as are duplicates, unknown detail ids and wrong key counts.
+- **Back channel.** A key press becomes a `ControlEvent` delivered to the module's `Control` method, serialized per module and dropped (never blocking the UI) if the module is not running or too slow. The module applies the change and re-publishes the state with `Emitter.Control`; the bar shows what the module published. If old data no longer applies (the interface changed), the module calls `Emitter.Clear` and re-emits what it keeps itself.
+- **Not covered yet.** Free text input (`/` filter, §6.3) and per-module settings screens. A custom widget type for things the five standard types cannot express may be added later; it would still be drawn by the core.
 
 ---
 
@@ -352,7 +378,7 @@ docs/                     modules/*.md, configuration.md, CONTRIBUTING.md
 
 ## 11. Security and privacy
 
-- **Read-only.** No module writes to the system or changes service config. Enabling MySQL `performance_schema` consumers etc. is documented, never automatic.
+- **Read-only by default.** Data collection never writes to the system or changes service config. Enabling MySQL `performance_schema` consumers etc. is documented, never automatic. A module may later offer *actions* that change something (kill a query, restart a unit) as `Action` controls (§5.5); that is decided per module, always started by an explicit key press, never automatic, and each such module documents what it can change and which permissions it needs.
 - **No root needed** for the default experience. Modules that lack permissions report `Status: Warn` with a hint (e.g. "add user to adm group to read nginx logs") instead of failing.
 - **Secret masking** (core `Masker`, applied to every log line, table cell and SQL text before it reaches the screen): passwords in URLs, `Authorization`/`Cookie` headers, common token patterns (JWT, `sk_…`, AWS keys), `password=`/`token=` query params, string literals in SQL when `mysql.mask_literals: true` (default on in `tv` preset). Important because TV mode puts the screen in front of everyone.
 - **No network calls** except to local sockets the user's services expose. No telemetry.

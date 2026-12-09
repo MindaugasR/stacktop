@@ -32,13 +32,14 @@ const (
 
 // Module implements module.Module.
 type Module struct {
+	net    *netView
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 }
 
 // New returns the system module.
-func New() *Module { return &Module{} }
+func New() *Module { return &Module{net: &netView{}} }
 
 // Name implements module.Module.
 func (*Module) Name() string { return "system" }
@@ -53,8 +54,9 @@ func (*Module) Widgets() []module.WidgetSpec {
 			Detail: []string{idMemInfo}},
 		{ID: "system.disk", Title: "disk", Type: module.Gauge, Description: "Filesystem usage (modules.system.disk_path, default /)", DefaultIn: def,
 			Detail: []string{idDiskMounts, idDiskIO}},
-		{ID: "system.network", Title: "network", Type: module.Sparkline, Description: "Network throughput (all physical interfaces)", DefaultIn: def,
-			Detail: []string{idNetIfaces}},
+		{ID: idNetwork, Title: "network", Type: module.Sparkline, Description: "Network throughput (all physical interfaces, or the one picked with [ ])", DefaultIn: def,
+			Detail:   []string{idNetIfaces, idConns},
+			Controls: []module.ControlSpec{{ID: ctlIface, Label: "interface", Kind: module.Select, Key: "[ ]", Description: "Show one network interface"}}},
 		{ID: "system.processes", Title: "processes", Type: module.Table, Description: "Top processes by CPU", DefaultIn: []string{"prod"}},
 	}, detailSpecs()...)
 }
@@ -84,6 +86,7 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 		return fmt.Errorf("cannot read /proc: %w", err)
 	}
 	ctx, m.cancel = context.WithCancel(ctx)
+	m.net.bind(rt)
 	intervals := rt.Config.Sub("intervals")
 	for _, id := range rt.Widgets {
 		name := strings.TrimPrefix(id, "system.")
@@ -99,11 +102,11 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 		case "system.disk":
 			s = &diskSampler{rt: rt, path: rt.Config.String("disk_path", "/")}
 		case "system.network":
-			s = &netSampler{rt: rt}
+			s = &netSampler{rt: rt, view: m.net}
 		case "system.processes":
 			s = &procSampler{rt: rt}
 		default:
-			if s = newDetailSampler(id, rt); s == nil {
+			if s = newDetailSampler(id, rt, m.net); s == nil {
 				continue
 			}
 		}
@@ -240,6 +243,8 @@ func (s *diskSampler) sample(time.Time) error {
 // ---- network ----
 
 type netSampler struct {
+	view   *netView // nil: all physical interfaces
+	last   string
 	rt     module.Runtime
 	prevRx uint64
 	prevTx uint64
@@ -259,14 +264,25 @@ func physicalIface(name string) bool {
 	return true
 }
 
+func ifaceLabel(sel string) string {
+	if sel == "" {
+		return ""
+	}
+	return sel + "  "
+}
+
 func (s *netSampler) sample(now time.Time) error {
 	ifs, err := s.rt.Services.Proc().NetDev()
 	if err != nil {
 		return err
 	}
+	sel := s.view.selected()
+	if sel != s.last { // another set of counters: the old baseline means nothing
+		s.have, s.last = false, sel
+	}
 	var rx, tx uint64
 	for _, i := range ifs {
-		if physicalIface(i.Name) {
+		if (sel == "" && physicalIface(i.Name)) || (sel != "" && i.Name == sel) {
 			rx += i.RxBytes
 			tx += i.TxBytes
 		}
@@ -276,7 +292,7 @@ func (s *netSampler) sample(now time.Time) error {
 		if dt > 0 && rx >= s.prevRx && tx >= s.prevTx { // skip counter resets
 			rxRate, txRate := float64(rx-s.prevRx)/dt, float64(tx-s.prevTx)/dt
 			s.rt.Emit.Emit("system.network", module.SparklineData{
-				Label: fmt.Sprintf("↓%s/s ↑%s/s", module.FormatBytes(rxRate), module.FormatBytes(txRate)),
+				Label: ifaceLabel(sel) + fmt.Sprintf("↓%s/s ↑%s/s", module.FormatBytes(rxRate), module.FormatBytes(txRate)),
 				Point: rxRate + txRate, Unit: "B/s",
 			})
 		}

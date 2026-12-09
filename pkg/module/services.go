@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"net/netip"
 	"time"
 )
 
@@ -51,6 +52,11 @@ type ProcFS interface {
 	Hostname() (string, error)
 	// CPUInfo reads /proc/cpuinfo: model name and current clock per logical CPU.
 	CPUInfo() (CPUInfo, error)
+	// TCPConns reads /proc/net/tcp and /proc/net/tcp6: every TCP socket of
+	// this network namespace, listeners included.
+	TCPConns() ([]Conn, error)
+	// IfaceAddrs maps interface name to its IP addresses.
+	IfaceAddrs() (map[string][]netip.Addr, error)
 	// Processes reads /proc/[pid]/stat for every process.
 	Processes() ([]Process, error)
 }
@@ -121,4 +127,52 @@ type FSUsage struct{ Total, Free, Avail uint64 }
 type CPUInfo struct {
 	Model string
 	MHz   []float64
+}
+
+// ConnState is the TCP state of a socket, numbered like the kernel does.
+type ConnState uint8
+
+// TCP states (include/net/tcp_states.h).
+const (
+	StateEstablished ConnState = 0x01 + iota
+	StateSynSent
+	StateSynRecv
+	StateFinWait1
+	StateFinWait2
+	StateTimeWait
+	StateClose
+	StateCloseWait
+	StateLastAck
+	StateListen
+	StateClosing
+)
+
+var connStateNames = [...]string{"", "ESTABLISHED", "SYN_SENT", "SYN_RECV", "FIN_WAIT1", "FIN_WAIT2",
+	"TIME_WAIT", "CLOSE", "CLOSE_WAIT", "LAST_ACK", "LISTEN", "CLOSING"}
+
+func (s ConnState) String() string {
+	if int(s) < len(connStateNames) && s > 0 {
+		return connStateNames[s]
+	}
+	return "UNKNOWN"
+}
+
+// Live reports whether the state is one of an open (or opening, or closing)
+// connection, as opposed to a listener or a socket that is finished.
+func (s ConnState) Live() bool {
+	switch s {
+	case StateEstablished, StateSynSent, StateSynRecv, StateFinWait1, StateFinWait2,
+		StateCloseWait, StateLastAck, StateClosing:
+		return true
+	}
+	return false
+}
+
+// Conn is one TCP socket.
+type Conn struct {
+	Local, Remote    netip.AddrPort
+	State            ConnState
+	TxQueue, RxQueue uint64 // bytes waiting in the send / receive queue
+	UID              int
+	Inode            uint64
 }

@@ -73,10 +73,68 @@ type WidgetSpec struct {
 	Type        WidgetType
 	Description string
 	DefaultIn   []string // presets that include it by default: "default", "dev"
+	// Controls are the interactive parts of the zoomed widget: selectors,
+	// toggles and actions. The core draws them under the widget, handles the
+	// keys and tells the module through Controllable. Modules declare *what*
+	// can be controlled; they never draw it.
+	Controls []ControlSpec
 	// Detail lists companion widgets (ids of this module's own widgets, with no
 	// DefaultIn) that the UI shows below this widget when it is zoomed with
 	// Enter. They are only visible, and so only collected, while zoomed.
 	Detail []string
+}
+
+// ControlKind is the kind of a control.
+type ControlKind int
+
+// Control kinds.
+const (
+	// Select picks one of ControlState.Options (network interface, database,
+	// virtual host). Two keys: previous and next.
+	Select ControlKind = iota + 1
+	// Toggle is an on/off switch (errors only, hide idle).
+	Toggle
+	// Action is a one-shot command. Whether an action may change the system is
+	// up to the module; the core only delivers the keypress.
+	Action
+)
+
+// ControlSpec statically declares one control of a widget's zoom view.
+type ControlSpec struct {
+	ID    string // unique within the widget: "iface"
+	Label string // shown next to the control: "interface"
+	Kind  ControlKind
+	// Key is the key that operates the control: for Select two keys separated
+	// by a space, "previous next" ("[ ]"); for Toggle and Action one key
+	// ("x"). Keys the core uses itself (q p ? 1-9 tab enter esc / : e ctrl+c)
+	// are rejected when the registry is built.
+	Key         string
+	Description string
+}
+
+// ControlState is the live state of a control, published by the module through
+// Emitter.Control. Options of a Select usually depend on the server (the list
+// of interfaces), so they are data, not part of the static spec.
+type ControlState struct {
+	Options []string // Select: the choices, in display order
+	Value   string   // Select: the current choice
+	On      bool     // Toggle: the current state
+}
+
+// ControlEvent is sent to a Controllable module when the user operates a control.
+type ControlEvent struct {
+	Widget  string // widget id
+	Control string // ControlSpec.ID
+	Value   string // Select: the newly chosen option
+	On      bool   // Toggle: the new state
+}
+
+// Controllable is implemented by modules that declare Controls. Control is
+// called from a goroutine of its own, one event at a time per module, and must
+// return promptly. The module applies the change and re-publishes the state
+// with Emitter.Control (and Emitter.Clear if old data no longer applies).
+type Controllable interface {
+	Control(ev ControlEvent)
 }
 
 // Runtime is handed to Module.Start.
@@ -94,6 +152,12 @@ type Emitter interface {
 	Emit(widgetID string, data WidgetData)
 	// Status reports module health; shown in the header.
 	Status(s ModuleStatus)
+	// Control publishes the state of one of the widget's controls.
+	Control(widgetID, controlID string, st ControlState)
+	// Clear drops what the core holds for a widget (history, last snapshot),
+	// for when a control change makes it stale. Data emitted afterwards builds
+	// it up again.
+	Clear(widgetID string)
 }
 
 // State is the health of a module.
@@ -134,3 +198,13 @@ type NopLogger struct{}
 
 // Debugf implements Logger.
 func (NopLogger) Debugf(string, ...any) {}
+
+// NopControls implements the control half of Emitter as no-ops. Embed it in
+// test doubles that only care about Emit and Status.
+type NopControls struct{}
+
+// Control implements Emitter.
+func (NopControls) Control(string, string, ControlState) {}
+
+// Clear implements Emitter.
+func (NopControls) Clear(string) {}

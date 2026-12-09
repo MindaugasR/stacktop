@@ -20,7 +20,12 @@ type Source interface {
 	Widget(id string, maxLogs int) (core.WidgetSnapshot, bool)
 	ModuleStatus(name string) (module.ModuleStatus, bool)
 	Version() uint64
+	Control(widgetID, controlID string) (module.ControlState, bool)
 }
+
+// ControlSink receives the user's operations of module controls. It must not
+// block: the UI calls it from its event loop.
+type ControlSink interface{ Control(ev module.ControlEvent) }
 
 // Visibility tells the scheduler which widgets are on screen.
 type Visibility interface{ SetVisible(ids []string) }
@@ -42,6 +47,7 @@ type Options struct {
 	Source   Source
 	Visible  Visibility
 	Registry WidgetLookup
+	Controls ControlSink // optional; without it control keys do nothing
 	Layout   layout.Layout
 	Theme    string
 	MaxFPS   int
@@ -316,6 +322,9 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.frozen = nil
 		}
 	default:
+		if m.controlKey(s) {
+			return m, nil
+		}
 		if len(s) == 1 && s[0] >= '1' && s[0] <= '9' {
 			if idx := int(s[0] - '1'); idx < len(m.o.Layout.Pages) && idx != m.page {
 				m.page, m.focus, m.zoom = idx, 0, false
@@ -407,19 +416,26 @@ func (m *Model) renderZoom(w, h int) []string {
 	id := ids[min(m.focus, len(ids)-1)]
 	details := m.detailsOf(id)
 	if len(details) == 0 {
-		return m.panelFor(id, w, h, true)
+		ctl := m.controlLines(id, w)
+		if len(ctl) == 0 || h < minDetailH+len(ctl) {
+			return m.panelFor(id, w, h, true)
+		}
+		return append(m.panelFor(id, w, h-len(ctl), true), ctl...)
 	}
 	mainH := m.zoomMainHeight(id, h)
-	if h-mainH < minDetailH {
+	ctl := m.controlLines(id, w)
+	if h-mainH-len(ctl) < minDetailH {
 		return m.panelFor(id, w, h, true) // too small for details; show the widget alone
 	}
 	out := m.panelFor(id, w, mainH, true)
-	return append(out, m.renderDetails(details, w, h-mainH)...)
+	out = append(out, ctl...)
+	return append(out, m.renderDetails(details, w, h-mainH-len(ctl))...)
 }
 
 const (
-	minDetailH   = 4   // a detail panel needs a border, a header and a row
-	sideBySideAt = 100 // detail panels sit next to each other from this width
+	logNaturalWidth = 72
+	minDetailH      = 4   // a detail panel needs a border, a header and a row
+	sideBySideAt    = 100 // detail panels sit next to each other from this width
 )
 
 // zoomMainHeight is the height of the zoomed widget itself when it has detail
@@ -557,18 +573,26 @@ func (m *Model) tableWidth(id string) int {
 func (m *Model) detailWidths(ids []string, w int) ([]int, bool) {
 	const minTable = 28
 	widths := make([]int, len(ids))
-	first := -1 // first table gets the leftover
+	first := -1 // gets the leftover: the last log, else the first table
+	logAt := -1
 	need := 0
 	for i, id := range ids {
-		if m.typeOf(id) == module.Stat {
+		switch m.typeOf(id) {
+		case module.Stat:
 			widths[i] = m.statWidth(id)
-		} else {
+		case module.LogStream:
+			widths[i] = logNaturalWidth // time, source and a connection or request line
+			logAt = i
+		default:
 			widths[i] = max(m.tableWidth(id), minTable)
 			if first < 0 {
 				first = i
 			}
 		}
 		need += widths[i]
+	}
+	if logAt >= 0 {
+		first = logAt
 	}
 	switch {
 	case first < 0: // only key/value panels: share the width
@@ -709,4 +733,141 @@ func (m *Model) renderHelp(w, h int) []string {
 	}
 	inner := normalize(lines, max(w-2, 0), max(h-2, 0))
 	return renderPanel(m.th, "help", inner, w, h, true)
+}
+
+// ---- module controls ----
+
+// controlKey handles a key that belongs to a control of the zoomed widget and
+// reports whether it did.
+func (m *Model) controlKey(k string) bool {
+	ids := m.pageIDs()
+	if !m.zoom || len(ids) == 0 || m.o.Controls == nil {
+		return false
+	}
+	id := ids[min(m.focus, len(ids)-1)]
+	info, ok := m.o.Registry.Widget(id)
+	if !ok {
+		return false
+	}
+	for _, c := range info.Controls {
+		idx := slices.Index(core.ControlKeys(c), k)
+		if idx < 0 {
+			continue
+		}
+		ev := module.ControlEvent{Widget: id, Control: c.ID}
+		st, _ := m.o.Source.Control(id, c.ID) // always the live state, also while paused
+		switch c.Kind {
+		case module.Select:
+			n := len(st.Options)
+			if n == 0 {
+				return true
+			}
+			cur := slices.Index(st.Options, st.Value)
+			step := 1
+			if idx == 0 {
+				step = -1
+			}
+			if cur < 0 {
+				cur = 0
+				step = 0
+			}
+			ev.Value = st.Options[(cur+step+n)%n]
+		case module.Toggle:
+			ev.On = !st.On
+		}
+		m.o.Controls.Control(ev)
+		return true
+	}
+	return false
+}
+
+// controlLines draws one line per control of widget id, w cells wide.
+func (m *Model) controlLines(id string, w int) []string {
+	info, ok := m.o.Registry.Widget(id)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, c := range info.Controls {
+		st, _ := m.o.Source.Control(id, c.ID)
+		hint := m.th.Muted.Render(c.Key)
+		label := m.th.Muted.Render(c.Label) + "  "
+		hw := lipgloss.Width(hint)
+		body := ""
+		switch c.Kind {
+		case module.Select:
+			body = m.optionBar(st, max(w-lipgloss.Width(label)-hw-3, 8))
+		case module.Toggle:
+			if st.On {
+				body = m.th.Accent.Render("[x] on")
+			} else {
+				body = m.th.Muted.Render("[ ] off")
+			}
+		case module.Action:
+			label = ""
+			body = m.th.Text.Render(c.Label)
+		}
+		left := " " + label + body
+		gap := w - lipgloss.Width(left) - hw - 1
+		if gap < 1 {
+			out = append(out, padRight(clip(left, w), w))
+			continue
+		}
+		out = append(out, left+strings.Repeat(" ", gap)+hint+" ")
+	}
+	return out
+}
+
+// optionBar shows the options of a Select in w cells, the current one marked
+// with ‹ › and always visible: when they do not all fit, the window around it
+// is shown.
+func (m *Model) optionBar(st module.ControlState, w int) string {
+	if len(st.Options) == 0 {
+		return m.th.Muted.Render("waiting for data…")
+	}
+	cur := max(slices.Index(st.Options, st.Value), 0)
+	text := func(i int) string {
+		if i == cur {
+			return "‹" + st.Options[i] + "›"
+		}
+		return st.Options[i]
+	}
+	total := 0
+	for i := range st.Options {
+		total += lipgloss.Width(text(i)) + 2
+	}
+	budget := w
+	if total-2 > w {
+		budget = w - 6 // room for an ellipsis and its gap on each side
+	}
+	lo, hi := cur, cur
+	used := lipgloss.Width(text(cur))
+	for grew := true; grew; {
+		grew = false
+		if lo > 0 && used+2+lipgloss.Width(text(lo-1)) <= budget {
+			lo--
+			used += 2 + lipgloss.Width(text(lo))
+			grew = true
+		}
+		if hi < len(st.Options)-1 && used+2+lipgloss.Width(text(hi+1)) <= budget {
+			hi++
+			used += 2 + lipgloss.Width(text(hi))
+			grew = true
+		}
+	}
+	var parts []string
+	if lo > 0 {
+		parts = append(parts, m.th.Muted.Render("…"))
+	}
+	for i := lo; i <= hi; i++ {
+		if i == cur {
+			parts = append(parts, m.th.Accent.Render(text(i)))
+		} else {
+			parts = append(parts, m.th.Text.Render(text(i)))
+		}
+	}
+	if hi < len(st.Options)-1 {
+		parts = append(parts, m.th.Muted.Render("…"))
+	}
+	return strings.Join(parts, "  ")
 }

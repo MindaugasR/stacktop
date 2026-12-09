@@ -30,16 +30,17 @@ func detailSpecs() []module.WidgetSpec {
 		{ID: idDiskMounts, Title: "mounts", Type: module.Table, Description: "Mounted filesystems and their usage"},
 		{ID: idDiskIO, Title: "disk i/o", Type: module.Table, Description: "Throughput and busy time per block device"},
 		{ID: idNetIfaces, Title: "interfaces", Type: module.Table, Description: "Rates, totals and errors per network interface"},
+		{ID: idConns, Title: "connections", Type: module.LogStream, Description: "TCP connections opening and closing, with direction and interface"},
 	}
 }
 
 // detailParent maps a detail widget to the interval key of its parent.
 var detailParent = map[string]string{
 	idCPUInfo: "cpu", idCPUCores: "cpu", idMemInfo: "memory",
-	idDiskMounts: "disk", idDiskIO: "disk", idNetIfaces: "network",
+	idDiskMounts: "disk", idDiskIO: "disk", idNetIfaces: "network", idConns: "network",
 }
 
-func newDetailSampler(id string, rt module.Runtime) sampler {
+func newDetailSampler(id string, rt module.Runtime, view *netView) sampler {
 	switch id {
 	case idCPUInfo:
 		return &cpuInfoSampler{rt: rt}
@@ -52,7 +53,9 @@ func newDetailSampler(id string, rt module.Runtime) sampler {
 	case idDiskIO:
 		return &diskIOSampler{rt: rt}
 	case idNetIfaces:
-		return &ifaceSampler{rt: rt}
+		return &ifaceSampler{rt: rt, view: view}
+	case idConns:
+		return &connSampler{rt: rt, view: view}
 	}
 	return nil
 }
@@ -412,6 +415,7 @@ func (s *diskIOSampler) sample(now time.Time) error {
 // ---- network interfaces ----
 
 type ifaceSampler struct {
+	view   *netView
 	rt     module.Runtime
 	prev   map[string]module.NetIface
 	prevAt time.Time
@@ -428,14 +432,15 @@ func (s *ifaceSampler) sample(now time.Time) error {
 	}
 	if s.prev != nil {
 		dt := now.Sub(s.prevAt).Seconds()
-		sorted := append([]module.NetIface(nil), ifs...)
-		sort.SliceStable(sorted, func(i, j int) bool { // real interfaces first
-			pi, pj := physicalIface(sorted[i].Name), physicalIface(sorted[j].Name)
-			if pi != pj {
-				return pi
-			}
-			return sorted[i].Name < sorted[j].Name
-		})
+		sorted := orderedIfaces(ifs)
+		names := make([]string, len(sorted))
+		for i, x := range sorted {
+			names[i] = x.Name
+		}
+		sel := s.view.selected()
+		if s.view != nil {
+			s.view.setOptions(names)
+		}
 		td := module.TableData{Columns: []module.Column{
 			{Title: "IFACE"}, {Title: "↓/s", Align: module.AlignRight}, {Title: "↑/s", Align: module.AlignRight},
 			{Title: "RX TOTAL", Align: module.AlignRight}, {Title: "TX TOTAL", Align: module.AlignRight},
@@ -447,8 +452,12 @@ func (s *ifaceSampler) sample(now time.Time) error {
 			if i.RxErrs+i.TxErrs > 0 {
 				sev = module.SevWarn
 			}
+			name := i.Name
+			if name == sel {
+				name = "▸" + name // the interface the network widget is showing
+			}
 			td.Rows = append(td.Rows, []module.Cell{
-				{Text: i.Name},
+				{Text: name},
 				{Text: module.FormatBytes(rate(i.RxBytes, p.RxBytes, dt))}, {Text: module.FormatBytes(rate(i.TxBytes, p.TxBytes, dt))},
 				{Text: module.FormatBytes(float64(i.RxBytes))}, {Text: module.FormatBytes(float64(i.TxBytes))},
 				{Text: fmt.Sprint(i.RxErrs + i.TxErrs), Severity: sev},

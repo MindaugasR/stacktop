@@ -22,6 +22,24 @@ Press `enter` on a widget to zoom it. Widgets that have a detail view show it be
 | `system.disk` | `system.disk.mounts` | table | every real mounted filesystem: device, type, size, used, available, use% |
 | `system.disk` | `system.disk.io` | table | read/write bytes per second, IOPS and busy% per block device (partitions, loop and zram hidden) |
 | `system.network` | `system.network.ifaces` | table | per interface (including loopback and virtual): rates, totals, errors |
+| `system.network` | `system.network.conns` | log | TCP connections opening and closing, with direction and interface (see below) |
+
+### Network: pick an interface, watch connections
+
+While `system.network` is zoomed, a bar under it lists the interfaces (`all` plus every interface the kernel has, real ones first). `[` and `]` step through them. The choice applies to the throughput graph (the counters of that interface only, including `lo` and virtual ones, which `all` leaves out), marks the row in the interface table with `▸`, and filters the connection log.
+
+The connection log is built from `/proc/net/tcp` and `/proc/net/tcp6`, sampled once a second (the `network` interval), no root needed:
+
+```
+14:18:01 eth0  ↓ in   203.0.113.7:51322 → :443        ESTABLISHED
+14:18:01 eth1  ↑ out  :48210 → 10.0.0.9:3306          ESTABLISHED
+14:18:09 eth0  ✕ closed ↓  203.0.113.7:51322 → :443  after 8s
+```
+
+- **Direction.** `↓ in` is a connection accepted by one of this host's listening sockets; `↑ out` is one this host opened.
+- **Interface.** The connection belongs to the interface that owns its local address (`lo` for loopback, `?` if no interface has it).
+- **Limits.** Connections shorter than the sampling interval can be missed. Only this host's own sockets are visible: connections inside containers (their own network namespace) and forwarded traffic are not, though their bytes still show in the interface rates. Payloads are not available without root and packet capture. Connections already open when stacktop starts are listed once, marked `already open`. The log keeps the last 500 events per session.
+- **Not included yet.** Bytes per connection and process names.
 
 Pseudo filesystems (proc, tmpfs, overlay, snap mounts, ...) are not listed under mounts. A mount that does not answer `statfs` within 750 ms (a dead NFS server, say) shows `n/a` instead of freezing the view. Rate columns need two samples, so they appear about a second after zooming.
 

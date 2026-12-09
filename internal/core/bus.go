@@ -41,6 +41,7 @@ type Bus struct {
 	mu      sync.RWMutex
 	widgets map[string]*widgetState
 	status  map[string]module.ModuleStatus
+	ctls    map[string]module.ControlState // widget id + "\x00" + control id
 
 	startOnce sync.Once
 	stop      chan struct{}
@@ -51,6 +52,13 @@ type event struct {
 	id      string
 	data    module.WidgetData
 	barrier chan struct{}
+	clear   bool
+	ctl     *ctlUpdate
+}
+
+type ctlUpdate struct {
+	id    string
+	state module.ControlState
 }
 
 type widgetState struct {
@@ -86,6 +94,7 @@ func NewBus(o BusOptions) *Bus {
 		queue:   make(chan event, o.QueueSize),
 		widgets: map[string]*widgetState{},
 		status:  map[string]module.ModuleStatus{},
+		ctls:    map[string]module.ControlState{},
 		stop:    make(chan struct{}),
 		done:    make(chan struct{}),
 	}
@@ -169,6 +178,38 @@ func (e *busEmitter) Emit(id string, data module.WidgetData) {
 
 func (e *busEmitter) Status(s module.ModuleStatus) { e.b.SetStatus(e.mod, s) }
 
+// Control and Clear go through the same queue as Emit so they stay ordered
+// with the data around them.
+func (e *busEmitter) Control(widgetID, controlID string, st module.ControlState) {
+	if !strings.HasPrefix(widgetID, e.prefix) {
+		return
+	}
+	st.Options = append([]string(nil), st.Options...)
+	e.push(event{id: widgetID, ctl: &ctlUpdate{id: controlID, state: st}})
+}
+
+func (e *busEmitter) Clear(widgetID string) {
+	if strings.HasPrefix(widgetID, e.prefix) {
+		e.push(event{id: widgetID, clear: true})
+	}
+}
+
+func (e *busEmitter) push(ev event) {
+	select {
+	case e.b.queue <- ev:
+	default:
+		e.b.dropped.Add(1)
+	}
+}
+
+// Control returns the last published state of a widget's control.
+func (b *Bus) Control(widgetID, controlID string) (module.ControlState, bool) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	st, ok := b.ctls[widgetID+"\x00"+controlID]
+	return st, ok
+}
+
 // SetStatus records a module's status (also used by the core itself).
 func (b *Bus) SetStatus(name string, s module.ModuleStatus) {
 	if s.Message != "" && b.opt.Mask != nil {
@@ -199,6 +240,20 @@ func (b *Bus) mask(s string) string {
 }
 
 func (b *Bus) apply(ev event) {
+	switch {
+	case ev.clear:
+		b.mu.Lock()
+		delete(b.widgets, ev.id)
+		b.mu.Unlock()
+		b.version.Add(1)
+		return
+	case ev.ctl != nil:
+		b.mu.Lock()
+		b.ctls[ev.id+"\x00"+ev.ctl.id] = ev.ctl.state
+		b.mu.Unlock()
+		b.version.Add(1)
+		return
+	}
 	typ := ev.data.WidgetType()
 	if b.opt.Registry != nil {
 		info, ok := b.opt.Registry.Widget(ev.id)
