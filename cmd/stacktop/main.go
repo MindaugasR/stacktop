@@ -36,7 +36,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		showVersion = fs.Bool("version", false, "print the version and exit")
 	)
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "stacktop - live terminal dashboard for Linux servers\n\nUsage: stacktop [flags]\n\nFlags:\n")
+		fmt.Fprintf(stderr, "stacktop - live terminal dashboard for Linux servers\n\nUsage: stacktop [flags] [doctor]\n\n  doctor   print what was detected, config and permissions, then exit\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -48,6 +48,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *showVersion {
 		fmt.Fprintf(stdout, "stacktop %s\n", version)
 		return 0
+	}
+	if fs.NArg() > 0 {
+		switch fs.Arg(0) {
+		case "doctor":
+			return doctor(stdout, *cfgPath, *preset)
+		default:
+			fmt.Fprintf(stderr, "stacktop: unknown command %q (commands: doctor)\n", fs.Arg(0))
+			return 2
+		}
 	}
 	if err := runApp(*cfgPath, *preset); err != nil {
 		fmt.Fprintf(stderr, "stacktop: %v\n", err)
