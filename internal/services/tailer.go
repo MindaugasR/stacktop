@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
 	"github.com/MindaugasR/stacktop/pkg/module"
+	"github.com/fsnotify/fsnotify"
 )
 
 const (
