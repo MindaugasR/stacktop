@@ -68,11 +68,13 @@ type Model struct {
 	page    int
 	focus   int
 	zoom    bool
-	zfocus  int           // while zoomed: 0 is the widget, 1.. its detail panels
-	zframe  bool          // this view exists only to zoom one widget opened from another zoom
-	sub     []layout.Page // screens of the zoom view we are in; nil at the top level
-	key     string        // what opened them (a zoom key); "" at the top level
-	parents []viewState   // the screens we came from, nearest last
+	zfocus  int               // while zoomed: 0 is the widget, 1.. its detail panels
+	zframe  bool              // this view exists only to zoom one widget opened from another zoom
+	filters map[string]filter // by widget id: what `/` typed
+	prompt  *prompt           // the input line while one is open
+	sub     []layout.Page     // screens of the zoom view we are in; nil at the top level
+	key     string            // what opened them (a zoom key); "" at the top level
+	parents []viewState       // the screens we came from, nearest last
 	paused  bool
 	help    bool
 	frozen  *frozenSource
@@ -331,6 +333,19 @@ func (m *Model) visibleIDs() []string {
 	return append(slices.Clone(ids), m.detailsOf(ids[min(m.focus, len(ids)-1)])...)
 }
 
+// focusedID is the panel keys act on: the focused widget, or the focused
+// panel of a zoom.
+func (m *Model) focusedID() string {
+	ids := m.pageIDs()
+	if len(ids) == 0 {
+		return ""
+	}
+	if p := m.zoomPanels(); m.zoom && m.zfocus < len(p) {
+		return p[m.zfocus]
+	}
+	return ids[min(m.focus, len(ids)-1)]
+}
+
 // zoomPanels are the panels of the zoom in view: the widget, then its details.
 func (m *Model) zoomPanels() []string {
 	ids := m.pageIDs()
@@ -414,12 +429,19 @@ func (m *Model) refreshHeader() bool {
 }
 
 func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.prompt != nil {
+		return m.onPromptKey(k)
+	}
 	ids := m.pageIDs()
 	switch s := k.String(); s {
 	case "q", "ctrl+c":
 		return m, tea.Quit
 	case "?":
 		m.help = !m.help
+	case "/":
+		if id := m.focusedID(); id != "" && !m.help {
+			m.prompt = &prompt{kind: '/', buf: []rune(m.filters[id].raw), id: id}
+		}
 	case "esc":
 		if m.help {
 			m.help = false
@@ -502,6 +524,47 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// onPromptKey edits the input line. A filter applies as it is typed; enter
+// keeps it, esc removes it.
+func (m *Model) onPromptKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	p := m.prompt
+	switch s := k.String(); s {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "enter":
+		m.prompt = nil
+	case "esc":
+		m.setFilter(p.id, "")
+		m.prompt = nil
+	case "backspace":
+		if len(p.buf) > 0 {
+			p.buf = p.buf[:len(p.buf)-1]
+		}
+	case "ctrl+u":
+		p.buf = nil
+	default:
+		if k.Text != "" {
+			p.buf = append(p.buf, []rune(k.Text)...)
+		}
+	}
+	if m.prompt != nil && p.kind == '/' {
+		m.setFilter(p.id, string(p.buf))
+	}
+	m.rebuild()
+	return m, nil
+}
+
+func (m *Model) setFilter(id, raw string) {
+	if raw == "" {
+		delete(m.filters, id)
+		return
+	}
+	if m.filters == nil {
+		m.filters = map[string]filter{}
+	}
+	m.filters[id] = parseFilter(raw)
+}
+
 // View implements tea.Model.
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.view)
@@ -541,11 +604,21 @@ func (m *Model) render() string {
 }
 
 func (m *Model) panelFor(id string, w, h int, focused bool) []string {
-	snap, ok := m.src().Widget(id, h)
+	f := m.filters[id]
+	n := h
+	if f.active() {
+		n = 1 << 20 // the matches may be anywhere in the buffer
+	}
+	snap, ok := m.src().Widget(id, n)
+	if ok {
+		snap = f.apply(snap)
+	}
 	var content []string
 	switch {
 	case !ok:
 		content = renderWaiting(m.th, w-2, h-2)
+	case f.empty(snap):
+		content = normalize([]string{m.th.Muted.Render("nothing matches " + f.raw)}, w-2, h-2)
 	default:
 		var floor []int
 		if snap.Type == module.Table {
@@ -556,6 +629,9 @@ func (m *Model) panelFor(id string, w, h int, focused bool) []string {
 	title := m.titleOf(id)
 	if m.hasMore(id) && !(m.zoom && len(m.zoomPanels()) > 0 && m.zoomPanels()[0] == id) {
 		title += " »" // enter opens more than this widget
+	}
+	if f.raw != "" {
+		title += "  /" + f.raw
 	}
 	return renderPanel(m.th, title, content, w, h, focused)
 }
@@ -856,9 +932,23 @@ func (m *Model) renderHeader() string {
 }
 
 func (m *Model) renderFooter() string {
-	keys := "tab focus  enter zoom  p pause  ? help  q quit"
+	if p := m.prompt; p != nil {
+		line := m.th.Accent.Render(string(p.kind)) + " " + m.th.Text.Render(string(p.buf)) + m.th.Muted.Render("▌")
+		hint := "enter keep  esc clear  re:regex"
+		if f := m.filters[p.id]; f.err != nil {
+			hint = m.th.Warn.Render("invalid regex") + m.th.Muted.Render("  esc clear")
+		} else {
+			hint = m.th.Muted.Render(hint)
+		}
+		gap := m.w - lipgloss.Width(line) - lipgloss.Width(hint) - 2
+		if gap < 1 {
+			return padRight(clip(" "+line, m.w), m.w)
+		}
+		return " " + line + strings.Repeat(" ", gap) + hint
+	}
+	keys := "tab focus  enter zoom  / filter  p pause  ? help  q quit"
 	if n := len(m.pages()); n > 1 {
-		keys = fmt.Sprintf("tab focus  enter zoom  p pause  1-%d pages  ? help  q quit", n)
+		keys = fmt.Sprintf("tab focus  enter zoom  / filter  p pause  1-%d pages  ? help  q quit", n)
 	}
 	if m.zoom || len(m.parents) > 0 {
 		keys = "esc back  " + keys
@@ -895,6 +985,7 @@ func (m *Model) renderHelp(w, h int) []string {
 		m.th.Accent.Render("Keys"),
 		"  tab / shift+tab   focus next / previous panel (inside a zoom: its panels)",
 		"  enter / esc       open the focused panel / back one level; » in a title = there is more behind it",
+		"  /                 filter the focused panel (text, or re:regex); enter keeps it, esc clears it",
 		"  p                 pause / resume updates",
 		"  1-9               switch page",
 		"  ?                 this help",

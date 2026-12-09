@@ -199,6 +199,8 @@ func key(s string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyEnter}
 	case "esc":
 		return tea.KeyPressMsg{Code: tea.KeyEscape}
+	case "backspace":
+		return tea.KeyPressMsg{Code: tea.KeyBackspace}
 	case "ctrl+c":
 		return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
 	}
@@ -893,5 +895,111 @@ func TestPanelsThatOpenMoreAreMarked(t *testing.T) {
 	}
 	if strings.Contains(c, "memory »") || strings.Contains(c, "disk »") {
 		t.Error("plain widgets carry none")
+	}
+}
+
+// ---- filter ----
+
+func (f *fixture) type_(text string) {
+	for _, r := range text {
+		f.press(string(r))
+	}
+}
+
+func TestFilterTableLogsAndStat(t *testing.T) {
+	f := newFixture(t)
+	f.resize(140, 40)
+	focusOn(t, f, "nginx.requests")
+	f.press("/")
+	if f.m.prompt == nil || !strings.Contains(f.m.Content(), "/ ▌") {
+		t.Fatalf("the prompt opens in the footer:\n%s", f.m.Content())
+	}
+	f.type_("login")
+	c := f.m.Content()
+	if !strings.Contains(c, "/login") || strings.Contains(c, "/api/users") {
+		t.Errorf("only matching rows stay, live while typing:\n%s", c)
+	}
+	if !strings.Contains(c, "requests (nginx)  /login") {
+		t.Errorf("the panel title says it is filtered")
+	}
+	f.press("enter") // keep
+	if f.m.prompt != nil || !strings.Contains(f.m.Content(), "requests (nginx)  /login") || strings.Contains(f.m.Content(), "/api/users") {
+		t.Error("enter keeps the filter")
+	}
+	// case-insensitive, and other panels are untouched
+	f.press("/")
+	for range "login" {
+		f.press("backspace")
+	}
+	f.type_("POST")
+	if !strings.Contains(f.m.Content(), "/login") || !strings.Contains(f.m.Content(), "Started Session 42") {
+		t.Errorf("POST matches case-insensitively; logs.stream is not filtered")
+	}
+	f.press("esc") // clears
+	if len(f.m.filters) != 0 || !strings.Contains(f.m.Content(), "/api/users") {
+		t.Error("esc removes the filter")
+	}
+
+	// a log panel: source and text are both searched
+	focusOn(t, f, "logs.stream")
+	f.press("/")
+	f.type_("laravel")
+	c = f.m.Content()
+	if !strings.Contains(c, "Slow query detected") || strings.Contains(c, "Started Session") {
+		t.Errorf("log filter by source:\n%s", c)
+	}
+	f.press("enter")
+
+	// nothing matches
+	focusOn(t, f, "nginx.status")
+	f.press("/")
+	f.type_("zzz")
+	if !strings.Contains(f.m.Content(), "nothing matches zzz") {
+		t.Error("an empty result says so")
+	}
+	f.press("esc")
+}
+
+func TestFilterRegexAndInvalidRegex(t *testing.T) {
+	f := newFixture(t)
+	f.resize(140, 40)
+	focusOn(t, f, "nginx.requests")
+	f.press("/")
+	f.type_("re:/(api|nope)")
+	c := f.m.Content()
+	if !strings.Contains(c, "/api/users") || strings.Contains(c, "/login") {
+		t.Errorf("regex:\n%s", c)
+	}
+	f.type_("(") // now it does not compile
+	foot := f.m.Content()
+	if !strings.Contains(foot, "invalid regex") || !strings.Contains(foot, "/login") {
+		t.Errorf("an invalid regex shows everything and says so")
+	}
+	f.press("esc")
+}
+
+func TestPromptSwallowsKeysAndWorksInZoom(t *testing.T) {
+	f := newFixture(t)
+	f.resize(140, 40)
+	f.press("/")
+	if cmd := f.press("q"); cmd != nil {
+		t.Error("q is text inside the prompt, not quit")
+	}
+	if string(f.m.prompt.buf) != "q" {
+		t.Errorf("%q", string(f.m.prompt.buf))
+	}
+	f.press("esc")
+	// inside a zoom the filter belongs to the focused panel
+	f.press("enter")
+	f.press("tab") // cpu info panel
+	id := f.m.focusedID()
+	f.press("/")
+	f.type_("model")
+	if f.m.filters[id].raw != "model" || len(f.m.filters) != 1 {
+		t.Errorf("filter on %q: %+v", id, f.m.filters)
+	}
+	f.press("enter")
+	if !strings.Contains(f.m.Content(), "Xeon") || strings.Contains(f.m.Content(), "iowait") {
+		t.Errorf("stat lines are filtered:\n%s", f.m.Content())
 	}
 }
