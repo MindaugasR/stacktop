@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,11 @@ func (fakeMod) Stop() error                                               { retu
 
 func ws(id, title string, t module.WidgetType) module.WidgetSpec {
 	return module.WidgetSpec{ID: id, Title: title, Type: t}
+}
+
+func withDetail(s module.WidgetSpec, ids ...string) module.WidgetSpec {
+	s.Detail = ids
+	return s
 }
 
 type visRecorder struct {
@@ -64,7 +70,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	reg, err := core.NewRegistry(
 		fakeMod{"system", []module.WidgetSpec{
-			ws("system.cpu", "cpu", module.Gauge), ws("system.memory", "memory", module.Gauge),
+			withDetail(ws("system.cpu", "cpu", module.Gauge), "system.cpu.info", "system.cpu.cores"),
+			ws("system.cpu.info", "cpu info", module.Stat), ws("system.cpu.cores", "cpu cores", module.Table),
+			ws("system.memory", "memory", module.Gauge),
 			ws("system.disk", "disk", module.Gauge), ws("system.network", "network", module.Sparkline),
 			ws("system.processes", "processes", module.Table)}},
 		fakeMod{"nginx", []module.WidgetSpec{
@@ -114,6 +122,13 @@ func newFixture(t *testing.T) *fixture {
 func populate(bus *core.Bus) {
 	sys, ng, lg := bus.Emitter("system"), bus.Emitter("nginx"), bus.Emitter("logs")
 	sys.Emit("system.cpu", module.GaugeData{Label: "cpu", Value: 37, Max: 100, Unit: "%"})
+	sys.Emit("system.cpu.info", module.StatData{Items: []module.KV{
+		{Key: "model", Value: "Intel(R) Xeon(R) CPU E5-2680 v4"}, {Key: "cores", Value: "4 logical"},
+		{Key: "load avg", Value: "0.42  0.35  0.30"}, {Key: "iowait", Value: "45.0%", Severity: module.SevError}}})
+	sys.Emit("system.cpu.cores", module.TableData{
+		Columns: []module.Column{{Title: "CORE"}, {Title: "USAGE", Align: module.AlignRight}, {Title: "MHz", Align: module.AlignRight}},
+		Rows: [][]module.Cell{{{Text: "cpu0"}, {Text: "50.0%"}, {Text: "2400"}}, {{Text: "cpu1"}, {Text: "92.0%", Severity: module.SevError}, {Text: "3100"}},
+			{{Text: "cpu2"}, {Text: "1.0%"}, {Text: "2400"}}, {{Text: "cpu3"}, {Text: "-"}, {Text: "-"}}}})
 	sys.Emit("system.memory", module.GaugeData{Label: "memory", Value: 6 << 30, Max: 16 << 30, Unit: "B"})
 	sys.Emit("system.disk", module.GaugeData{Label: "/", Value: 91, Max: 100, Unit: "%"})
 	for i := 1; i <= 30; i++ {
@@ -369,5 +384,66 @@ func BenchmarkRender160x40(b *testing.B) {
 func TestRendererFPS(t *testing.T) {
 	if rendererFPS(4) != 10 || rendererFPS(30) != 30 {
 		t.Error("renderer fps")
+	}
+}
+
+func TestZoomShowsDetailPanels(t *testing.T) {
+	for _, size := range [][2]int{{80, 28}, {120, 30}, {200, 40}, {80, 10}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			f := newFixture(t)
+			f.resize(size[0], size[1])
+			f.press("enter") // focus is on system.cpu
+			got := f.m.Content()
+			lines := strings.Split(got, "\n")
+			if len(lines) != size[1] {
+				t.Fatalf("frame has %d lines, want %d", len(lines), size[1])
+			}
+			for i, l := range lines {
+				if w := len([]rune(l)); w > size[0] {
+					t.Errorf("line %d has %d runes > %d: %q", i, w, size[0], l)
+				}
+			}
+			if size[1] >= 28 {
+				for _, want := range []string{"cpu info", "cpu cores", "Intel(R) Xeon", "cpu1", "92.0%", "iowait"} {
+					if !strings.Contains(got, want) {
+						t.Errorf("zoomed cpu lacks %q:\n%s", want, got)
+					}
+				}
+			}
+			if size[0] == 120 {
+				path := filepath.Join("..", "..", "testdata", "ui", "zoom_cpu_120.golden")
+				if *update {
+					os.WriteFile(path, []byte(got+"\n"), 0o644)
+				}
+				want, err := os.ReadFile(path)
+				if err != nil || strings.TrimRight(string(want), "\n") != got {
+					t.Errorf("zoom frame differs from %s (run with -update):\n%s", path, got)
+				}
+			}
+		})
+	}
+}
+
+func TestZoomRequestsDetailWidgets(t *testing.T) {
+	f := newFixture(t)
+	f.resize(120, 30)
+	has := func(id string) bool { return slices.Contains(f.vis.last(), id) }
+	f.press("enter")
+	eventually(t, func() bool { return has("system.cpu.info") && has("system.cpu.cores") }, "detail widgets visible while zoomed")
+	f.press("tab") // zoomed focus moves to system.memory, which has no details
+	eventually(t, func() bool { return !has("system.cpu.info") }, "cpu details released when focus moves")
+	f.press("shift+tab")
+	eventually(t, func() bool { return has("system.cpu.cores") }, "back on cpu")
+	f.press("esc")
+	eventually(t, func() bool { return !has("system.cpu.cores") && has("system.cpu") }, "details released on esc")
+}
+
+func TestZoomDetailsWhilePaused(t *testing.T) {
+	f := newFixture(t)
+	f.resize(120, 30)
+	f.press("p")
+	f.press("enter")
+	if got := f.m.Content(); !strings.Contains(got, "cpu1") {
+		t.Errorf("details opened while paused must still show data:\n%s", got)
 	}
 }
