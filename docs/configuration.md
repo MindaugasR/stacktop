@@ -120,6 +120,10 @@ modules:
 | `caddy` | `admin`, `interval`, `access_log`, `error_log`, `ignore_paths`, `slow_threshold` | [caddy](modules/caddy.md) |
 | `phpfpm` | `listen`, `status_path`, `slowlog`, `access_log`, `error_log`, `max_children`, `pool`, `interval` | [phpfpm](modules/phpfpm.md) |
 | `mysql` | `dsn`, `cnf`, `user`, `password`, `socket`, `host`, `redact_literals`, `interval`, `history_interval`, `history_min` | [mysql](modules/mysql.md) |
+| `redis` | `addr`, `username`, `password`, `password_file`, `tls`, `interval`, `redact_values`, `slowlog_entries`, `clients_limit`, `commands_limit`, `pubsub_patterns`, `pubsub_redact`, `streams` | [redis](modules/redis.md) |
+| `rabbitmq` | `url`, `username`, `password`, `password_file`, `vhost`, `queue_limit`, `hide_queues`, `interval`, `log_file` | [rabbitmq](modules/rabbitmq.md) |
+| `kafka` | `brokers`, `tls`, `insecure_skip_verify`, `interval`, `topics`, `show_internal`, `limit`, `group_limit` | [kafka](modules/kafka.md) |
+| `supervisor` | `url`, `username`, `password`, `password_file`, `interval`, `supervisord_log`, `log_programs` | [supervisor](modules/supervisor.md) |
 | `docker` | `socket`, `interval`, `show_stopped` | [docker](modules/docker.md) |
 | `systemd` | `watch`, `interval`, `show_all` | [systemd](modules/systemd.md) |
 | `logs` | `sources` | [logs](modules/logs.md) |

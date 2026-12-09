@@ -1,0 +1,31 @@
+# Redis (or Valkey) in a Docker container, or on another machine.
+# stacktop runs on the host and is told where to connect; detection says "not found",
+# widgets you list here still show.
+#
+# Before use: the container must publish the port,  docker run -p 127.0.0.1:6379:6379 redis
+# If it has a password, put it in a file only you can read (chmod 600) instead of in this config:
+#   echo 'the-password' > ~/.config/stacktop/redis.pass
+pages:
+  - name: cache
+    rows:
+      - widgets: [redis.stats, redis.ops:2, redis.memory]
+      - widgets: [redis.keys, redis.commands:2]
+      - widgets: [redis.slowlog, redis.clientlist]
+  - name: details
+    rows:
+      - widgets: [redis.memory.info, redis.persistence, redis.replication]
+      - widgets: [redis.hitrate, redis.network, redis.cpu]
+      - widgets: [redis.errors]
+  - name: pub/sub and streams
+    rows:
+      - widgets: [redis.channels, redis.publish]
+      - widgets: [redis.messages]
+      - widgets: [redis.streams, redis.consumers]
+
+modules:
+  redis:
+    addr: 127.0.0.1:6379
+    password_file: /home/you/.config/stacktop/redis.pass
+    interval: 2s
+    # live pub/sub messages are opt-in: you choose what to watch ("*" = everything)
+    pubsub_patterns: ["*"]

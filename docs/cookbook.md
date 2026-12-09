@@ -58,6 +58,25 @@ modules:
 Full recipe, including `$request_time` for durations:
 [`examples/nginx-in-docker.yaml`](../examples/nginx-in-docker.yaml).
 
+## Watch Redis
+
+On the same machine it is found by itself: add the widgets, or open the `cache` page of `dev`/`prod`.
+In a container or elsewhere, tell stacktop where:
+
+```yaml
+pages:
+  - name: cache
+    rows:
+      - widgets: [redis.stats, redis.ops:2, redis.memory]
+      - widgets: [redis.slowlog, redis.clientlist]
+modules:
+  redis:
+    addr: 127.0.0.1:6379
+    password_file: /home/you/.config/stacktop/redis.pass
+```
+
+More: [redis](modules/redis.md), [`examples/redis-in-docker.yaml`](../examples/redis-in-docker.yaml).
+
 ## Show how long requests take
 
 Add `$request_time` to nginx's `log_format` (see [nginx](modules/nginx.md)). The `ms` column and the

@@ -1,0 +1,17 @@
+# RabbitMQ with the management plugin (port 15672).
+# In a container, publish the port:  -p 127.0.0.1:15672:15672
+# and use an account with the monitoring tag instead of guest if it is not on localhost.
+pages:
+  - name: queues
+    rows:
+      - widgets: [rabbitmq.stats, rabbitmq.messages, rabbitmq.publish]
+      - widgets: [rabbitmq.queues:2, rabbitmq.queue]
+      - widgets: [rabbitmq.connections, rabbitmq.consumers]
+      - widgets: [rabbitmq.nodes, rabbitmq.log]
+
+modules:
+  rabbitmq:
+    url: http://127.0.0.1:15672
+    username: stacktop
+    password_file: /home/you/.config/stacktop/rabbitmq.pass
+    hide_queues: ["amq.*"]

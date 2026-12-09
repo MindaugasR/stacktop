@@ -59,6 +59,21 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `docker.containers` | table | Containers with CPU and memory | prod, dev |
 | `docker.logs` | logstream | Live output of the chosen container |  |
 
+## kafka
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `kafka.stats` | stat | Cluster id, brokers, topics, partitions, under-replicated partitions, groups and total lag | default, prod, dev, tv |
+| `kafka.brokers` | table | Brokers: address, rack, controller, partitions led and held | dev, prod |
+| `kafka.topics` | table | Topics: partitions, replication, messages kept, messages in per second, under-replicated | default, prod, dev, tv |
+| `kafka.partitions` | table | Partitions of one topic: leader, replicas, in-sync replicas, offsets; pick the topic with [ ] (zoom) |  |
+| `kafka.problems` | table | Partitions without a leader or with fewer in-sync replicas than replicas | prod |
+| `kafka.groups` | table | Consumer groups: state, members, topics and total lag | default, prod, dev, tv |
+| `kafka.lag` | table | The partitions with the biggest consumer lag | dev |
+| `kafka.in` | sparkline | Messages produced per second (all topics) | default, prod, dev, tv |
+| `kafka.out` | sparkline | Offsets committed per second by all groups (an estimate of the consume rate) |  |
+| `kafka.lagtotal` | sparkline | Messages waiting for consumer groups, over time | default, prod, dev, tv |
+
 ## logs
 
 | Widget | Type | Shows | In presets |
@@ -112,6 +127,64 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `phpfpm.cpu` | sparkline | CPU used by the pool's workers over time (100% = one core) |  |
 | `phpfpm.queue` | sparkline | Requests waiting for a worker over time |  |
 | `phpfpm.errors` | logstream | php-fpm and PHP errors | prod, dev |
+
+## rabbitmq
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `rabbitmq.stats` | stat | Version, queues, connections, channels, consumers, ready and unacked messages, alarms | default, prod, dev, tv |
+| `rabbitmq.messages` | sparkline | Messages in all queues (ready + unacked) over time | default, prod, dev, tv |
+| `rabbitmq.ready` | sparkline | Messages ready to be delivered over time |  |
+| `rabbitmq.unacked` | sparkline | Delivered but not yet acknowledged messages over time |  |
+| `rabbitmq.publish` | sparkline | Messages published per second | default, prod, dev, tv |
+| `rabbitmq.deliver` | sparkline | Messages delivered to consumers per second |  |
+| `rabbitmq.ack` | sparkline | Messages acknowledged per second |  |
+| `rabbitmq.memory` | gauge | Memory of the node against its high watermark | dev |
+| `rabbitmq.fds` | gauge | File descriptors used by the node |  |
+| `rabbitmq.queues` | table | Queues, deepest first: state, messages, rates, consumers, memory | default, prod, dev, tv |
+| `rabbitmq.queue` | stat | One queue in detail; pick it with [ ] (zoom) |  |
+| `rabbitmq.depth` | sparkline | Messages of the queue chosen in the queue widget over time |  |
+| `rabbitmq.connections` | table | Client connections: user, state, channels, traffic | dev |
+| `rabbitmq.consumers` | table | Consumers: queue, tag, prefetch, whether they ack |  |
+| `rabbitmq.exchanges` | table | Exchanges with their message rates in and out |  |
+| `rabbitmq.nodes` | table | Cluster nodes: uptime, memory, disk, file descriptors, alarms | prod |
+| `rabbitmq.log` | logstream | The broker's log file | default, prod, dev, tv |
+
+## redis
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `redis.stats` | stat | Version, role, uptime, clients, operations/s, hit rate, memory, keys, evictions | prod, dev |
+| `redis.ops` | sparkline | Commands processed per second over time | prod, dev |
+| `redis.memory` | sparkline | Memory used by the dataset and overhead over time (against maxmemory when set) | prod, dev |
+| `redis.clients` | sparkline | Client connections over time |  |
+| `redis.hitrate` | sparkline | Share of key lookups that found the key, over time |  |
+| `redis.network` | sparkline | Bytes received plus sent per second |  |
+| `redis.cpu` | sparkline | CPU used by the server (100% = one core) |  |
+| `redis.keys` | table | Databases that hold keys: keys, keys with an expiry, average time to live | prod, dev |
+| `redis.commands` | table | Commands by total time since the server started: calls, time per call, failures |  |
+| `redis.slowlog` | logstream | Commands that exceeded slowlog-log-slower-than, newest last | prod, dev |
+| `redis.clientlist` | table | Connected clients: address, name, age, idle time, last command |  |
+| `redis.memory.info` | stat | Used, resident and peak memory, fragmentation, maxmemory and eviction policy |  |
+| `redis.persistence` | stat | Last save, changes since, background save status, append-only file |  |
+| `redis.replication` | stat | Role, replicas and their lag, or the link to the primary |  |
+| `redis.channels` | table | Active channels and how many clients subscribe to each |  |
+| `redis.publish` | sparkline | PUBLISH calls per second over time |  |
+| `redis.messages` | logstream | Live messages on the patterns you choose with modules.redis.pubsub_patterns ("*" shows all); zoom to pick one channel |  |
+| `redis.streams` | table | Streams: length, consumer groups, first and last entry |  |
+| `redis.consumers` | table | Stream consumer groups: consumers, pending entries, lag, last delivered id |  |
+| `redis.errors` | table | Error replies sent to clients by kind (since start) |  |
+
+## supervisor
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `supervisor.stats` | stat | Version, state and how many programs run, wait or failed | default, prod, dev, tv |
+| `supervisor.processes` | table | Every program: state, pid, uptime, restarts seen, last error | default, prod, dev, tv |
+| `supervisor.health` | gauge | Programs running out of all programs | dev |
+| `supervisor.problems` | table | Programs that are not running as they should (FATAL, BACKOFF, EXITED unexpectedly) | prod |
+| `supervisor.logs` | logstream | stdout and stderr of the programs, merged (modules.supervisor.log_programs narrows it) | dev |
+| `supervisor.events` | logstream | supervisord's own log: spawned, exited, gave up, ... | default, prod, dev, tv |
 
 ## system
 

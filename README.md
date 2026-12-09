@@ -38,8 +38,12 @@ Copy an example, change what you like:
 | [`laravel-dev.yaml`](examples/laravel-dev.yaml) | your own machine while developing |
 | [`mysql-in-docker.yaml`](examples/mysql-in-docker.yaml) | MySQL in a container |
 | [`nginx-in-docker.yaml`](examples/nginx-in-docker.yaml) | nginx in a container |
+| [`redis-in-docker.yaml`](examples/redis-in-docker.yaml) | Redis in a container or elsewhere |
 | [`apache-in-docker.yaml`](examples/apache-in-docker.yaml) | Apache httpd in a container |
 | [`caddy.yaml`](examples/caddy.yaml) | Caddy: admin API, metrics and JSON logs |
+| [`supervisor.yaml`](examples/supervisor.yaml) | supervisor-managed workers: states, problems, logs |
+| [`rabbitmq.yaml`](examples/rabbitmq.yaml) | RabbitMQ queues, rates, consumers, nodes |
+| [`kafka.yaml`](examples/kafka.yaml) | Kafka topics, consumer groups and lag |
 | [`docker-host.yaml`](examples/docker-host.yaml) | a machine that runs containers |
 | [`database-focus.yaml`](examples/database-focus.yaml) | a database workbench behind `enter` |
 | [`tv.yaml`](examples/tv.yaml) | a wall screen |
@@ -55,8 +59,10 @@ Copy an example, change what you like:
 - [Zoom views](docs/zoom-views.md): a screen of your own behind `enter`
 - [Troubleshooting](docs/troubleshooting.md)
 - Modules: [system](docs/modules/system.md), [logs](docs/modules/logs.md),
-  [nginx](docs/modules/nginx.md), [apache](docs/modules/apache.md), [caddy](docs/modules/caddy.md), [phpfpm](docs/modules/phpfpm.md), [mysql](docs/modules/mysql.md),
-  [docker](docs/modules/docker.md), [systemd](docs/modules/systemd.md)
+  [nginx](docs/modules/nginx.md), [apache](docs/modules/apache.md), [caddy](docs/modules/caddy.md),
+  [phpfpm](docs/modules/phpfpm.md), [mysql](docs/modules/mysql.md), [redis](docs/modules/redis.md),
+  [rabbitmq](docs/modules/rabbitmq.md), [kafka](docs/modules/kafka.md),
+  [supervisor](docs/modules/supervisor.md), [docker](docs/modules/docker.md), [systemd](docs/modules/systemd.md)
 - [SPEC.md](SPEC.md): design and roadmap
 
 ## Keys

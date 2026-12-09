@@ -30,6 +30,11 @@ pages:
     rows:
       - widgets: [nginx.requests:2, nginx.slowest]
       - widgets: [nginx.traffic, nginx.status, nginx.errors]
+  - name: cache
+    rows:
+      - widgets: [redis.stats, redis.ops:2, redis.memory]
+      - widgets: [redis.keys, redis.commands:2]
+      - widgets: [redis.slowlog]
   - name: services
     rows:
       - widgets: [docker.containers]
