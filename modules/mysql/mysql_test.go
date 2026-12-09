@@ -77,6 +77,8 @@ type fakeDB struct {
 	thErr   error
 	digErr  error
 
+	hist     []histRow
+	histErr  error
 	slowRows []slowRow
 	errRows  []errRow
 	repl     map[string]string
@@ -143,6 +145,11 @@ func (f *fakeDB) ErrorTable(_ context.Context, after string) ([]errRow, error) {
 	}
 	return out, f.errErr
 }
+func (f *fakeDB) History(context.Context) ([]histRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]histRow(nil), f.hist...), f.histErr
+}
 func (f *fakeDB) Replication(context.Context) (map[string]string, error) { return f.repl, nil }
 func (f *fakeDB) Locks(context.Context) ([]lockWait, error)              { return f.locks, nil }
 func (f *fakeDB) Sizes(context.Context, int) ([]tableSize, error)        { return f.sizes, nil }
@@ -194,6 +201,9 @@ func TestParseCnfAndBuildConn(t *testing.T) {
 	cn := buildConn(c)
 	if !strings.Contains(cn.DSN, "s3cr#t") || strings.Contains(cn.Display, "s3cr#t") || cn.Display != "monitor@/tmp/my.sock" {
 		t.Errorf("%+v", cn)
+	}
+	if !strings.Contains(cn.DSN, "program_name%3Astacktop") {
+		t.Errorf("the connection names itself: %s", cn.DSN)
 	}
 	if cn := buildConn(credentials{User: "u", Host: "db.internal"}); cn.Display != "u@db.internal:3306" {
 		t.Errorf("a bare host gets the default port: %+v", cn)
@@ -556,5 +566,60 @@ func TestLocksSizesAndTrackedMemory(t *testing.T) {
 	eventually(t, func() bool { return rec.count(idMem) >= 1 }, "tracked memory")
 	if g := rec.last(idMem).(module.SparklineData); g.Label != "tracked" || g.Point != float64(512<<20) {
 		t.Errorf("%+v", g)
+	}
+}
+
+func TestHistoryReportsFinishedStatementsOnce(t *testing.T) {
+	f := newFake()
+	f.hist = []histRow{{Thread: 1, Event: 5, User: "app", Schema: "shop", SQL: "SELECT 'old'", Ps: 1e9}}
+	_, rec := start(t, f, nil, idStats, idHistory)
+	eventually(t, func() bool { return rec.count(idHistory) >= 2 }, "backfill")
+	rec.mu.Lock()
+	head, old := rec.emits[idHistory][0].(module.LogLine), rec.emits[idHistory][1].(module.LogLine)
+	rec.mu.Unlock()
+	if !strings.Contains(head.Text, "just before stacktop looked") || !strings.Contains(old.Text, "SELECT '?'") {
+		t.Errorf("backfill: %+v / %+v", head, old)
+	}
+	time.Sleep(700 * time.Millisecond)
+	if rec.count(idHistory) != 2 {
+		t.Fatal("the backfill is not repeated")
+	}
+	f.set(func() {
+		f.hist = append(f.hist,
+			histRow{Thread: 1, Event: 6, User: "app", Schema: "shop", SQL: "SELECT * FROM o WHERE e = 'a@b.c'", Ps: 2_500_000_000_000, Sent: 3, Examined: 900},
+			histRow{Thread: 2, Event: 1, User: "web", SQL: "INSERT INTO t VALUES (1)", Ps: 4_000_000_000, Errno: 1062, ErrText: "Duplicate entry '1' for key 'PRIMARY'"})
+	})
+	eventually(t, func() bool { return rec.count(idHistory) >= 4 }, "new statements")
+	time.Sleep(1200 * time.Millisecond) // later polls do not repeat them
+	if rec.count(idHistory) != 4 {
+		t.Fatalf("%d lines, each statement must appear once", rec.count(idHistory))
+	}
+	rec.mu.Lock()
+	a, b := rec.emits[idHistory][2].(module.LogLine), rec.emits[idHistory][3].(module.LogLine)
+	rec.mu.Unlock()
+	if a.Source != "app@shop" || a.Level != module.LevelWarn || a.Text != "  2.50s  rows 3/900  SELECT * FROM o WHERE e = '?'" {
+		t.Errorf("%+v", a)
+	}
+	if b.Level != module.LevelError || !strings.Contains(b.Text, "ERROR 1062") || b.Source != "web" {
+		t.Errorf("%+v", b)
+	}
+}
+
+func TestHistoryOffSaysHowToTurnItOn(t *testing.T) {
+	f := newFake()
+	f.histErr = errHistoryOff
+	_, rec := start(t, f, nil, idHistory)
+	eventually(t, func() bool { return rec.count(idHistory) >= 1 }, "explanation")
+	time.Sleep(700 * time.Millisecond)
+	if l := rec.last(idHistory).(module.LogLine); !strings.Contains(l.Text, "setup_consumers") || rec.count(idHistory) != 1 {
+		t.Errorf("%+v (%d lines: said once)", l, rec.count(idHistory))
+	}
+}
+
+func TestIdleQueriesTableSaysSo(t *testing.T) {
+	_, rec := start(t, newFake(), nil, idQueries)
+	eventually(t, func() bool { return rec.count(idQueries) >= 1 }, "table")
+	if td := rec.last(idQueries).(module.TableData); len(td.Rows) != 1 || !strings.Contains(td.Rows[0][0].Text, "nothing is running") {
+		t.Errorf("%+v", td.Rows)
 	}
 }

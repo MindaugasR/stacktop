@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -39,6 +40,9 @@ type db interface {
 	Locks(ctx context.Context) ([]lockWait, error)
 	// Sizes lists the biggest tables.
 	Sizes(ctx context.Context, limit int) ([]tableSize, error)
+	// History lists the statements each connection finished recently (the last
+	// few per connection, from performance_schema), this connection excluded.
+	History(ctx context.Context) ([]histRow, error)
 	// TrackedMemory is the memory the server accounts for (performance_schema).
 	TrackedMemory(ctx context.Context) (uint64, error)
 	Close() error
@@ -60,6 +64,24 @@ type errRow struct {
 	Subsystem string
 	Data      string
 }
+
+// histRow is one finished statement.
+type histRow struct {
+	Thread   int64 // performance_schema thread id
+	Event    int64 // grows per thread
+	PID      int64 // processlist id
+	User     string
+	Schema   string
+	SQL      string
+	Ps       uint64 // duration in picoseconds
+	Sent     int64
+	Examined int64
+	Errno    int64 // 0 when the statement succeeded
+	ErrText  string
+}
+
+// errHistoryOff means the consumer that keeps this history is disabled.
+var errHistoryOff = errors.New("events_statements_history consumer is disabled")
 
 type lockWait struct {
 	AgeSecs       int64
@@ -112,6 +134,7 @@ type credentials struct {
 func buildConn(c credentials) conn {
 	cfg := gosql.NewConfig()
 	cfg.User, cfg.Passwd = c.User, c.Password
+	cfg.ConnectionAttributes = "program_name:stacktop" // lets the history leave stacktop's own statements out
 	cfg.Timeout, cfg.ReadTimeout, cfg.WriteTimeout = 3*time.Second, 6*time.Second, 3*time.Second
 	switch {
 	case c.Socket != "":
@@ -431,4 +454,34 @@ func (s *sqlDB) TrackedMemory(ctx context.Context) (uint64, error) {
 	var n sql.NullInt64
 	err := s.d.QueryRowContext(ctx, "SELECT SUM(CURRENT_NUMBER_OF_BYTES_USED) FROM performance_schema.memory_summary_global_by_event_name").Scan(&n)
 	return uint64(max(n.Int64, 0)), err
+}
+
+func (s *sqlDB) History(ctx context.Context) ([]histRow, error) {
+	var on sql.NullString
+	if err := s.d.QueryRowContext(ctx, "SELECT ENABLED FROM performance_schema.setup_consumers WHERE NAME = 'events_statements_history'").Scan(&on); err != nil {
+		return nil, err
+	}
+	if on.String != "YES" {
+		return nil, errHistoryOff
+	}
+	rows, err := s.d.QueryContext(ctx, `SELECT e.THREAD_ID, e.EVENT_ID, t.PROCESSLIST_ID, COALESCE(t.PROCESSLIST_USER, ''), COALESCE(e.CURRENT_SCHEMA, ''),
+		COALESCE(e.SQL_TEXT, ''), e.TIMER_WAIT, e.ROWS_SENT, e.ROWS_EXAMINED, COALESCE(e.MYSQL_ERRNO, 0), COALESCE(e.MESSAGE_TEXT, '')
+		FROM performance_schema.events_statements_history e
+		JOIN performance_schema.threads t ON t.THREAD_ID = e.THREAD_ID
+		WHERE e.END_EVENT_ID IS NOT NULL AND e.SQL_TEXT IS NOT NULL AND t.PROCESSLIST_ID IS NOT NULL AND t.PROCESSLIST_ID <> CONNECTION_ID()
+		AND NOT EXISTS (SELECT 1 FROM performance_schema.session_connect_attrs a WHERE a.PROCESSLIST_ID = t.PROCESSLIST_ID AND a.ATTR_NAME = 'program_name' AND a.ATTR_VALUE = 'stacktop')
+		ORDER BY e.TIMER_END`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []histRow
+	for rows.Next() {
+		var r histRow
+		if err := rows.Scan(&r.Thread, &r.Event, &r.PID, &r.User, &r.Schema, &r.SQL, &r.Ps, &r.Sent, &r.Examined, &r.Errno, &r.ErrText); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
