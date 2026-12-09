@@ -1,0 +1,17 @@
+# LEVEL<TAB>line   (LEVEL is one of ERROR WARN INFO DEBUG NONE)
+ERROR	[2026-01-02 03:04:05] production.ERROR: SQLSTATE[HY000] [2002] Connection refused {"exception":"[object] (PDOException..."}
+WARN	[2026-01-02 03:04:05] production.WARNING: Slow request /api/users took 1.4s
+INFO	[2026-01-02T03:04:05.123456+00:00] local.INFO: User logged in {"id":5}
+DEBUG	[2026-01-02 03:04:05] local.DEBUG: cache miss
+ERROR	[2026-01-02 03:04:05] production.CRITICAL: Out of memory
+ERROR	[2026-01-02 03:04:05] production.EMERGENCY: disk full
+INFO	[2026-01-02 03:04:05] production.NOTICE: deploy finished
+ERROR	Jan  2 03:04:05 web-01 sshd[123]: error: PAM: Authentication failure for root from 203.0.113.9
+WARN	Jan  2 03:04:05 web-01 kernel: [  12.3] WARNING: CPU: 1 PID: 1 at foo
+INFO	Jan  2 03:04:05 web-01 systemd[1]: Started Session 42 of user deploy. info
+NONE	Jan  2 03:04:05 web-01 systemd[1]: Started Session 42 of user deploy.
+NONE	#0 /var/www/app/vendor/laravel/framework/src/Illuminate/Foundation/Application.php(1234): handle()
+NONE	Stack trace:
+ERROR	[02-Jan-2026 03:04:05 UTC] PHP Fatal error:  Uncaught Exception in /var/www/x.php:12
+WARN	[02-Jan-2026 03:04:05 UTC] PHP Warning:  Undefined variable $x in /var/www/x.php on line 3
+NONE	0 errors found, 0 warnings

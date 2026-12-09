@@ -200,7 +200,24 @@ func (s *Scheduler) mergedConfig(name string) module.Config {
 	if s.o.ModuleConfig != nil {
 		user = s.o.ModuleConfig(name)
 	}
-	return MergeConfig(user, s.detections[name].Details)
+	cfg := MergeConfig(user, s.detections[name].Details)
+	// Expose what every module detected under the reserved key "detected" so a
+	// module can resolve references like "nginx.error" to another module's path.
+	det := map[string]any{}
+	for mod, d := range s.detections {
+		if !d.Found || len(d.Details) == 0 {
+			continue
+		}
+		sec := make(map[string]any, len(d.Details))
+		for k, v := range d.Details {
+			sec[k] = v
+		}
+		det[mod] = sec
+	}
+	if len(det) > 0 {
+		cfg["detected"] = det
+	}
+	return cfg
 }
 
 // MergeConfig implements the config merge rule described on mergedConfig.

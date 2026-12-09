@@ -180,3 +180,22 @@ func TestMergeConfig(t *testing.T) {
 func (s *Scheduler) cfgOverride(m map[string]module.Config) {
 	s.o.ModuleConfig = func(n string) module.Config { return m[n] }
 }
+
+func TestRuntimeConfigCarriesOtherModulesDetails(t *testing.T) {
+	f := newSched(t)
+	f.a.gotRT = make(chan module.Runtime, 1)
+	f.s.ApplyDetections([]DetectResult{
+		{Module: "a", Detection: module.Detection{Found: true}},
+		{Module: "b", Detection: module.Detection{Found: true, Details: map[string]string{"error_log": "/var/log/b/error.log"}}},
+		{Module: "c", Detection: module.Detection{Found: false, Details: map[string]string{"x": "y"}}},
+	})
+	f.s.SetVisible([]string{"a.x"})
+	rt := recv(t, f.a.gotRT, "runtime")
+	det := rt.Config.Sub("detected")
+	if det.Sub("b").String("error_log", "") != "/var/log/b/error.log" {
+		t.Errorf("detected = %v", rt.Config["detected"])
+	}
+	if det.Sub("c") != nil {
+		t.Error("undetected modules must not be exposed")
+	}
+}
