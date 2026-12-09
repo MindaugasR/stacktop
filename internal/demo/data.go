@@ -26,6 +26,19 @@ func (g *gen) points(time.Time) {
 	g.spark("apache.throughput", module.FormatBytes(at)+"/s", at, "B/s")
 	ac := g.wave(14, 8, 55, 0)
 	g.spark("apache.cpu", fmt.Sprintf("%.1f%%", ac), ac, "%")
+	g.webPoints("caddy", 52, 24)
+	cr := g.wave(52, 24, 43, 0.9)
+	g.spark("caddy.rate", fmt.Sprintf("%.1f req/s", cr), cr, "req/s")
+	cf := g.wave(5, 3, 36, 0.4)
+	g.spark("caddy.inflight", fmt.Sprintf("%.0f in flight", cf), cf, "req")
+	cl := g.wave(18, 9, 52, 0)
+	g.spark("caddy.latency", fmt.Sprintf("%.1f ms", cl), cl, "ms")
+	cm := g.wave(64e6, 4e6, 80, 0)
+	g.spark("caddy.memory", module.FormatBytes(cm), cm, "B")
+	cc := g.wave(9, 5, 39, 0.1)
+	g.spark("caddy.cpu", fmt.Sprintf("%.1f%%", cc), cc, "%")
+	cg := g.wave(140, 30, 60, 0)
+	g.spark("caddy.goroutines", fmt.Sprintf("%.0f", cg), cg, "")
 	q := g.wave(1850, 900, 45, 0.5)
 	g.spark("mysql.qps", fmt.Sprintf("%.0f queries/s", q), q, "q/s")
 	th := g.wave(4, 3, 30, 0)
@@ -97,6 +110,22 @@ func (g *gen) snapshots(now time.Time) {
 	g.emit("apache.scoreboard", tbl([]string{"state", ">workers", ">share"},
 		[]string{"_ waiting", "132", "88%"}, []string{"W sending", "6", "4%"}, []string{"K keepalive", "3", "2%"}, []string{". open slot", "9", "6%"}))
 	g.webSnapshots("apache", now)
+
+	g.emit("caddy.stats", stat("servers", "2", "sites", "4", "upstreams", "3 (1 failing)", "requests/s", fmt.Sprintf("%.1f", g.wave(52, 24, 43, 0.9)),
+		"in flight", "5", "requests", "9120344", "memory", "64.0 MiB", "goroutines", "142", "open fds", "211"))
+	g.emit("caddy.sites", tbl([]string{"HOST", "PATH", "SERVER", "LISTEN", "HANDLERS"},
+		[]string{"shop.example.com", "/api/*", "srv0", ":443", "reverse_proxy"},
+		[]string{"shop.example.com", "", "srv0", ":443", "encode, headers, reverse_proxy"},
+		[]string{"static.example.com", "", "srv0", ":443", "encode, file_server"},
+		[]string{"*", "", "srv1", ":80", "static_response"}))
+	g.emit("caddy.upstreams", sev(tbl([]string{"UPSTREAM", ">IN FLIGHT", ">FAILS"},
+		[]string{"127.0.0.1:8000", "3", "0"}, []string{"127.0.0.1:8001", "2", "0"}, []string{"127.0.0.1:9000", "0", "14"}), 2, func(s string) module.Severity {
+		if s != "0" {
+			return module.SevWarn
+		}
+		return module.SevNone
+	}))
+	g.webSnapshots("caddy", now)
 
 	g.emit("mysql.stats", stat("queries/s", fmt.Sprintf("%.0f", g.wave(1850, 900, 45, 0.5)), "threads", "9 (4 running)",
 		"connections", "47 / 500", "slow queries", "312", "table cache", "98% hit"))
@@ -195,6 +224,10 @@ func (g *gen) logs(t time.Time) {
 		`10.0.0.5 - - [09/Dec/2026:10:14:02 +0000] "GET /products/42 HTTP/1.1" 200 5120`,
 		`10.0.0.9 - - [09/Dec/2026:10:14:03 +0000] "POST /api/orders HTTP/1.1" 201 312`,
 		`203.0.113.7 - - [09/Dec/2026:10:14:03 +0000] "GET /api/cart HTTP/1.1" 200 884`}))
+	line("caddy.access", "caddy.access", module.LevelInfo, g.pick([]string{
+		"10.0.0.5 GET shop.example.com/products/42 200 5.0 KiB 12ms",
+		"10.0.0.9 POST api.example.com/api/orders 201 312 B 96ms",
+		"203.0.113.7 GET shop.example.com/missing 404 1.1 KiB 3ms"}))
 	line("phpfpm.access", "www", module.LevelInfo, g.pick([]string{"GET /products/42 200 41ms 6M", "POST /api/orders 201 96ms 8M", "GET /api/cart 200 22ms 4M"}))
 	line("logs.stream", g.pick([]string{"laravel.log", "syslog", "nginx.error"}), module.LevelInfo,
 		g.pick([]string{"local.INFO: order 8123 paid", "Started Session 412 of User deploy.", "queue: processed App\\Jobs\\SendInvoice in 212ms", "cron: (www-data) CMD (php artisan schedule:run)"}))
@@ -212,6 +245,7 @@ func (g *gen) rare(t time.Time) {
 	line("mysql.slow", "shop", module.LevelWarn, "  4.8s  rows 612000/140  SELECT o.id, SUM(i.qty * i.price) FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.created_at > ? GROUP BY o.id")
 	line("nginx.errors", "nginx.error", module.LevelError, "connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.7, request: \"GET /api/orders/812 HTTP/1.1\"")
 	line("apache.errors", "apache.error", module.LevelError, "[proxy_fcgi:error] [pid 2210] [client 203.0.113.7:51214] AH01071: Got error 'Primary script unknown'")
+	line("caddy.errors", "caddy.error", module.LevelError, `http.log.error.log0: dial tcp 127.0.0.1:9000: connect: connection refused host="api.example.com" status=502`)
 	line("phpfpm.slow", "www", module.LevelWarn, "[pool www] pid 3341 script_filename = /var/www/shop/public/index.php  app.php:88 App\\Report->build()")
 	line("mysql.errors", "mysql", module.LevelWarn, "[Warning] Aborted connection 88102 to db: 'shop' user: 'shop' host: '10.0.0.9' (Got timeout reading communication packets)")
 	line("phpfpm.errors", "php-fpm", module.LevelError, "PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted in /var/www/shop/app/Report.php on line 212")
