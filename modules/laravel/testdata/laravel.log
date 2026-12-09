@@ -1,0 +1,14 @@
+[2026-12-09 10:00:01] production.INFO: Order 8123 paid {"user_id":42}
+[2026-12-09 10:14:02] production.ERROR: SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'a@b.c' for key 'users_email_unique' {"exception":"[object] (Illuminate\\Database\\UniqueConstraintViolationException(code: 23000): SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'a@b.c' for key 'users_email_unique' at /var/www/shop/vendor/laravel/framework/src/Illuminate/Database/Connection.php:822)
+[stacktrace]
+#0 /var/www/shop/vendor/laravel/framework/src/Illuminate/Database/Connection.php(779): Illuminate\Database\Connection->runQueryCallback()
+#1 {main}
+"}
+[2026-12-09 10:14:09] production.ERROR: SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'x@y.z' for key 'users_email_unique' {"exception":"[object] (Illuminate\\Database\\UniqueConstraintViolationException(code: 23000): SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'x@y.z' for key 'users_email_unique' at /var/www/shop/vendor/laravel/framework/src/Illuminate/Database/Connection.php:822)
+[stacktrace]
+#0 {main}
+"}
+[2026-12-09 10:20:00] production.WARNING: Cache miss storm for products:17 {"key":"products:17"}
+[2026-12-09 10:21:00] production.ERROR: User 91 not found
+[2026-12-09 10:22:00] production.ERROR: User 92 not found
+[2026-12-09 10:23:00] production.CRITICAL: Payment gateway down

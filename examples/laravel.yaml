@@ -1,0 +1,13 @@
+# One Laravel project: log, exceptions, queue and workers.
+pages:
+  - name: app
+    rows:
+      - widgets: [laravel.app:2, laravel.levels, laravel.errors]
+      - widgets: [laravel.exceptions:2, laravel.queues]
+      - widgets: [laravel.log:2, laravel.workers]
+
+modules:
+  laravel:
+    path: /var/www/shop
+    # timezone: Europe/Vilnius     # when config/app.php sets one
+    # redis_addr: 127.0.0.1:6379   # when .env names a Docker host such as "redis"
