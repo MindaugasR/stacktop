@@ -86,3 +86,27 @@ func TestWidgetsDocListsEveryWidget(t *testing.T) {
 		}
 	}
 }
+
+var mdLink = regexp.MustCompile(`\]\(([^)#\s]+)(#[^)]*)?\)`)
+
+// Relative links and images in the markdown must point at files that exist.
+func TestDocLinksResolve(t *testing.T) {
+	files, _ := filepath.Glob("../../docs/*.md")
+	more, _ := filepath.Glob("../../docs/modules/*.md")
+	files = append(append(files, more...), "../../README.md")
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range mdLink.FindAllStringSubmatch(string(b), -1) {
+			target := m[1]
+			if strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(filepath.Dir(f), target)); err != nil {
+				t.Errorf("%s links to %s, which does not exist", filepath.Base(f), target)
+			}
+		}
+	}
+}

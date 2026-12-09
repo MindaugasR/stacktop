@@ -1223,3 +1223,7 @@ func (m *Model) stickyCols(id string, d module.TableData) []int {
 	m.sticky.cols[id] = widths
 	return widths
 }
+
+// Tick returns the message the refresh timer sends; tools that drive the model
+// without a terminal (the documentation screenshots) use it to redraw.
+func Tick(t time.Time) tea.Msg { return tickMsg(t) }
