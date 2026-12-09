@@ -17,6 +17,12 @@ func (g *gen) points(time.Time) {
 	g.spark("system.network", fmt.Sprintf("↓%s/s ↑%s/s", module.FormatBytes(rx), module.FormatBytes(tx)), rx+tx, "B/s")
 	rate := g.wave(42, 25, 50, 0)
 	g.spark("nginx.traffic", fmt.Sprintf("%.1f req/s", rate), rate, "req/s")
+	kIn := g.wave(420, 160, 46, 0.2)
+	g.spark("kafka.in", fmt.Sprintf("%.1f msg/s", kIn), kIn, "msg/s")
+	kOut := g.wave(400, 150, 46, 0.5)
+	g.spark("kafka.out", fmt.Sprintf("%.1f msg/s", kOut), kOut, "msg/s")
+	kLag := g.wave(1800, 900, 55, 0)
+	g.spark("kafka.lagtotal", fmt.Sprintf("%.0f messages", kLag), kLag, "msgs")
 	q := g.wave(1850, 900, 45, 0.5)
 	g.spark("mysql.qps", fmt.Sprintf("%.0f queries/s", q), q, "q/s")
 	th := g.wave(4, 3, 30, 0)
@@ -81,6 +87,29 @@ func (g *gen) snapshots(now time.Time) {
 		[]string{now.Add(-40 * time.Second).Format("15:04:05"), "200", "GET", "/reports/monthly", "1240"},
 		[]string{now.Add(-95 * time.Second).Format("15:04:05"), "200", "POST", "/api/orders", "860"},
 		[]string{now.Add(-3 * time.Minute).Format("15:04:05"), "200", "GET", "/search?q=lamp", "512"}))
+
+	g.emit("kafka.stats", stat("cluster", "5L6g3nShT-eMCtK--X86sw", "brokers", "3", "topics", "12", "partitions", "48", "under-replicated", "1", "offline", "0", "groups", "5", "total lag", "1840"))
+	g.emit("kafka.brokers", tbl([]string{">ID", "ADDRESS", "RACK", "ROLE", ">LEADS", ">HOLDS"},
+		[]string{"1", "kafka-1:9092", "a", "controller", "16", "32"}, []string{"2", "kafka-2:9092", "b", "", "16", "32"}, []string{"3", "kafka-3:9092", "c", "", "16", "32"}))
+	g.emit("kafka.topics", sev(tbl([]string{"TOPIC", ">PARTS", ">RF", ">MESSAGES", ">IN/s", ">URP"},
+		[]string{"orders", "12", "2", "18420311", "212.4", "0"}, []string{"events", "24", "2", "92311840", "168.0", "1"},
+		[]string{"emails", "3", "2", "412030", "31.2", "0"}, []string{"audit", "3", "2", "88120", "", "0"}), 5, func(s string) module.Severity {
+		if s != "0" {
+			return module.SevWarn
+		}
+		return module.SevNone
+	}))
+	g.emit("kafka.partitions", tbl([]string{">PART", ">LEADER", "REPLICAS", "IN SYNC", ">START", ">END", ">MESSAGES"},
+		[]string{"0", "1", "1,2", "1,2", "0", "1535026", "1535026"}, []string{"1", "2", "2,3", "2,3", "0", "1535290", "1535290"},
+		[]string{"2", "3", "3,1", "3", "0", "1534802", "1534802"}))
+	g.emit("kafka.problems", tbl([]string{"TOPIC", ">PART", ">LEADER", "REPLICAS", "IN SYNC", "WHY"},
+		[]string{"events", "7", "3", "3,1", "3", "under-replicated"}))
+	g.emit("kafka.groups", tbl([]string{"GROUP", "STATE", ">MEMBERS", "TOPICS", ">LAG"},
+		[]string{"billing", "Empty", "0", "orders", "1500"}, []string{"search-indexer", "Stable", "4", "events", "336"},
+		[]string{"mailer", "Stable", "2", "emails", "4"}, []string{"audit-sink", "Stable", "1", "audit", "0"}))
+	g.emit("kafka.lag", tbl([]string{"GROUP", "TOPIC", ">PART", ">COMMITTED", ">END", ">LAG"},
+		[]string{"billing", "orders", "0", "1534802", "1536302", "1500"}, []string{"search-indexer", "events", "7", "3842011", "3842290", "279"},
+		[]string{"search-indexer", "events", "9", "3841120", "3841177", "57"}, []string{"mailer", "emails", "0", "137402", "137406", "4"}))
 
 	g.emit("mysql.stats", stat("queries/s", fmt.Sprintf("%.0f", g.wave(1850, 900, 45, 0.5)), "threads", "9 (4 running)",
 		"connections", "47 / 500", "slow queries", "312", "table cache", "98% hit"))

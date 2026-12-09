@@ -116,6 +116,7 @@ modules:
 |---|---|---|
 | `system` | `disk_path`, `intervals.{cpu,memory,disk,network,processes}` | [system](modules/system.md) |
 | `nginx` | `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold` | [nginx](modules/nginx.md) |
+| `kafka` | `brokers`, `tls`, `insecure_skip_verify`, `interval`, `topics`, `show_internal`, `limit`, `group_limit` | [kafka](modules/kafka.md) |
 | `phpfpm` | `listen`, `status_path`, `slowlog`, `access_log`, `error_log`, `max_children`, `pool`, `interval` | [phpfpm](modules/phpfpm.md) |
 | `mysql` | `dsn`, `cnf`, `user`, `password`, `socket`, `host`, `redact_literals`, `interval`, `history_interval`, `history_min` | [mysql](modules/mysql.md) |
 | `docker` | `socket`, `interval`, `show_stopped` | [docker](modules/docker.md) |

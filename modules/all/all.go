@@ -3,6 +3,7 @@ package all
 
 import (
 	_ "github.com/MindaugasR/stacktop/modules/docker"
+	_ "github.com/MindaugasR/stacktop/modules/kafka"
 	_ "github.com/MindaugasR/stacktop/modules/logs"
 	_ "github.com/MindaugasR/stacktop/modules/mysql"
 	_ "github.com/MindaugasR/stacktop/modules/nginx"
