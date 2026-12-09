@@ -6,6 +6,28 @@ lines), **sparkline** (a graph over time), **gauge** (a bar), **stat** (key/valu
 
 This file is generated: `go run ./internal/docshots widgets`.
 
+## apache
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `apache.stats` | stat | Version, uptime, workers, requests/s and traffic from mod_status | default, prod, dev, tv |
+| `apache.workers` | gauge | Busy workers out of all worker slots | default, prod, dev, tv |
+| `apache.busy` | sparkline | Busy workers over time |  |
+| `apache.rate` | sparkline | Requests per second over time (mod_status) | default, prod, dev, tv |
+| `apache.throughput` | sparkline | Bytes sent per second over time (mod_status) |  |
+| `apache.cpu` | sparkline | CPU used by Apache over time (mod_status CPULoad) |  |
+| `apache.scoreboard` | table | Workers per state: waiting, sending, reading, keepalive, ... | dev |
+| `apache.requests` | table | Latest requests from the access log | default, prod, dev, tv |
+| `apache.traffic` | sparkline | Requests per second from the access log |  |
+| `apache.bandwidth` | sparkline | Bytes sent per second from the access log |  |
+| `apache.status` | stat | Status classes and timing over the last minute (access log) | default, prod, dev, tv |
+| `apache.codes` | table | Exact status codes of the last 5 minutes |  |
+| `apache.slowest` | table | Slowest requests of the last 5 minutes (needs %D in LogFormat) | dev |
+| `apache.top` | table | Busiest paths of the last 5 minutes |  |
+| `apache.clients` | table | Busiest client addresses of the last 5 minutes |  |
+| `apache.access` | logstream | The access log, line by line |  |
+| `apache.errors` | logstream | Apache error log | default, prod, dev, tv |
+
 ## docker
 
 | Widget | Type | Shows | In presets |
