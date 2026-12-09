@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/stacktop/stacktop/pkg/module"
 )
 
 // fit truncates a plain (unstyled) string to w display cells, adding "…", and
@@ -42,23 +44,7 @@ func padRight(s string, w int) string {
 	return s
 }
 
-// humanBytes formats a byte count with IEC units, e.g. "1.5M".
-func humanBytes(v float64) string {
-	units := []string{"B", "K", "M", "G", "T", "P"}
-	i := 0
-	for v >= 1024 && i < len(units)-1 {
-		v /= 1024
-		i++
-	}
-	switch {
-	case i == 0:
-		return fmt.Sprintf("%.0f%s", v, units[i])
-	case v >= 100:
-		return fmt.Sprintf("%.0f%s", v, units[i])
-	default:
-		return fmt.Sprintf("%.1f%s", v, units[i])
-	}
-}
+func humanBytes(v float64) string { return module.FormatBytes(v) }
 
 // formatValue renders a number according to its unit.
 func formatValue(v float64, unit string) string {

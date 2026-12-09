@@ -1,6 +1,7 @@
 package services
 
 import (
+	"github.com/stacktop/stacktop/pkg/module"
 	"testing"
 	"time"
 )
@@ -106,5 +107,33 @@ func TestStatfs(t *testing.T) {
 	u, err := newFixtureProc().Statfs("/")
 	if err != nil || u.Total == 0 {
 		t.Errorf("%+v %v", u, err)
+	}
+}
+
+func TestProcessesFixture(t *testing.T) {
+	ps, err := newFixtureProc().Processes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 2 { // pid 777 is garbage and skipped, "net"/"sys" are not pids
+		t.Fatalf("got %d processes: %+v", len(ps), ps)
+	}
+	byPID := map[int]module.Process{}
+	for _, p := range ps {
+		byPID[p.PID] = p
+	}
+	if p := byPID[1]; p.Comm != "systemd" || p.UTime != 150 || p.STime != 50 || p.Threads != 1 || p.RSSPages != 3000 || p.State != 'S' {
+		t.Errorf("pid 1: %+v", p)
+	}
+	if p := byPID[4242]; p.Comm != "php-fpm: pool (www)" || p.UTime != 4000 || p.STime != 1000 || p.Threads != 8 || p.RSSPages != 25000 || p.State != 'R' {
+		t.Errorf("pid 4242: %+v", p)
+	}
+}
+
+func TestParsePidStatErrors(t *testing.T) {
+	for _, in := range []string{"", "1 systemd S", "1 (x) S 1 2"} {
+		if _, err := ParsePidStat([]byte(in)); err == nil {
+			t.Errorf("%q: expected error", in)
+		}
 	}
 }
