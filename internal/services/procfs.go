@@ -464,8 +464,9 @@ func ParsePidStat(b []byte) (module.Process, error) {
 		v, _ := strconv.ParseUint(f[field-3], 10, 64)
 		return v
 	}
+	threads, _ := strconv.Atoi(f[20-3]) // Atoi is bounded by int, no unchecked narrowing
 	return module.Process{
 		Comm: s[open+1 : closeIdx], State: f[0][0],
-		UTime: num(14), STime: num(15), Threads: int(num(20)), RSSPages: num(24),
+		UTime: num(14), STime: num(15), Threads: threads, RSSPages: num(24),
 	}, nil
 }
