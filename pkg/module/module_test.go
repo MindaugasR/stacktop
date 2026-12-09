@@ -65,3 +65,10 @@ func TestWidgetTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigInt(t *testing.T) {
+	c := Config{"a": 5, "b": 7.0, "c": "9", "d": "x", "e": int64(3)}
+	if c.Int("a", 0) != 5 || c.Int("b", 0) != 7 || c.Int("c", 0) != 9 || c.Int("e", 0) != 3 || c.Int("d", 1) != 1 || c.Int("missing", 2) != 2 {
+		t.Errorf("%v", c)
+	}
+}

@@ -2,6 +2,7 @@ package module
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -41,6 +42,23 @@ func (c Config) Strings(key string) []string {
 func (c Config) Bool(key string, def bool) bool {
 	if b, ok := c[key].(bool); ok {
 		return b
+	}
+	return def
+}
+
+// Int returns the value for key as an int (YAML numbers and numeric strings), or def.
+func (c Config) Int(key string, def int) int {
+	switch v := c[key].(type) {
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case float64:
+		return int(v)
+	case string:
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
 	}
 	return def
 }
