@@ -1,0 +1,344 @@
+package ui
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/stacktop/stacktop/internal/core"
+	"github.com/stacktop/stacktop/internal/layout"
+	"github.com/stacktop/stacktop/pkg/module"
+)
+
+var update = flag.Bool("update", false, "rewrite golden files")
+
+type fakeMod struct {
+	name    string
+	widgets []module.WidgetSpec
+}
+
+func (f fakeMod) Name() string                                            { return f.name }
+func (f fakeMod) Widgets() []module.WidgetSpec                            { return f.widgets }
+func (fakeMod) Detect(context.Context, module.DetectEnv) module.Detection { return module.Detection{} }
+func (fakeMod) Start(context.Context, module.Runtime) error               { return nil }
+func (fakeMod) Stop() error                                               { return nil }
+
+func ws(id, title string, t module.WidgetType) module.WidgetSpec {
+	return module.WidgetSpec{ID: id, Title: title, Type: t}
+}
+
+type visRecorder struct {
+	mu   sync.Mutex
+	seen [][]string
+}
+
+func (v *visRecorder) SetVisible(ids []string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.seen = append(v.seen, append([]string(nil), ids...))
+}
+
+func (v *visRecorder) last() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(v.seen) == 0 {
+		return nil
+	}
+	return v.seen[len(v.seen)-1]
+}
+
+type fixture struct {
+	m   *Model
+	bus *core.Bus
+	vis *visRecorder
+}
+
+func newFixture(t *testing.T) *fixture {
+	reg, err := core.NewRegistry(
+		fakeMod{"system", []module.WidgetSpec{
+			ws("system.cpu", "cpu", module.Gauge), ws("system.memory", "memory", module.Gauge),
+			ws("system.disk", "disk", module.Gauge), ws("system.network", "network", module.Sparkline),
+			ws("system.processes", "processes", module.Table)}},
+		fakeMod{"nginx", []module.WidgetSpec{
+			ws("nginx.requests", "requests", module.Table), ws("nginx.traffic", "traffic", module.Sparkline),
+			ws("nginx.status", "status", module.Stat), ws("nginx.errors", "errors", module.LogStream)}},
+		fakeMod{"logs", []module.WidgetSpec{ws("logs.stream", "stream", module.LogStream)}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bus := core.NewBus(core.BusOptions{Registry: reg})
+	bus.Start()
+	t.Cleanup(bus.Close)
+
+	row := func(ids ...string) layout.Row {
+		var r layout.Row
+		for _, id := range ids {
+			w := 1
+			if id == "nginx.requests" {
+				w = 2
+			}
+			r.Cells = append(r.Cells, layout.Cell{WidgetID: id, Weight: w})
+		}
+		return r
+	}
+	lay := layout.Layout{Pages: []layout.Page{
+		{Name: "overview", Rows: []layout.Row{
+			row("system.cpu", "system.memory", "system.disk", "system.network"),
+			row("nginx.requests", "nginx.traffic", "nginx.status"),
+			row("nginx.errors", "logs.stream"),
+		}},
+		{Name: "processes", Rows: []layout.Row{row("system.processes")}},
+	}}
+
+	vis := &visRecorder{}
+	m := New(Options{
+		Source: bus, Visible: vis, Registry: reg, Layout: lay, Theme: "plain",
+		Modules: []string{"system", "nginx", "logs"},
+		Header:  func() HeaderInfo { return HeaderInfo{Host: "web-dev-01", Uptime: 14 * 24 * time.Hour, Load: 0.42} },
+		Now:     func() time.Time { return time.Date(2026, 1, 2, 14, 18, 0, 0, time.UTC) },
+	})
+	t.Cleanup(m.Close)
+	populate(bus)
+	return &fixture{m: m, bus: bus, vis: vis}
+}
+
+func populate(bus *core.Bus) {
+	sys, ng, lg := bus.Emitter("system"), bus.Emitter("nginx"), bus.Emitter("logs")
+	sys.Emit("system.cpu", module.GaugeData{Label: "cpu", Value: 37, Max: 100, Unit: "%"})
+	sys.Emit("system.memory", module.GaugeData{Label: "memory", Value: 6 << 30, Max: 16 << 30, Unit: "B"})
+	sys.Emit("system.disk", module.GaugeData{Label: "/", Value: 91, Max: 100, Unit: "%"})
+	for i := 1; i <= 30; i++ {
+		sys.Emit("system.network", module.SparklineData{Label: "↓1.2M/s ↑80K/s", Unit: "B/s", Point: float64(i * i)})
+		ng.Emit("nginx.traffic", module.SparklineData{Label: "42.0 req/s", Unit: "req/s", Point: float64(i % 7)})
+	}
+	sys.Emit("system.processes", module.TableData{
+		Columns: []module.Column{{Title: "pid", Align: module.AlignRight}, {Title: "command"}, {Title: "cpu%", Align: module.AlignRight}},
+		Rows:    [][]module.Cell{{{Text: "1"}, {Text: "systemd"}, {Text: "0.1"}}, {{Text: "4242"}, {Text: "php-fpm"}, {Text: "12.5", Severity: module.SevWarn}}},
+	})
+	ng.Emit("nginx.requests", module.TableData{
+		Columns: []module.Column{{Title: "time"}, {Title: "method"}, {Title: "path"}, {Title: "status", Align: module.AlignRight}, {Title: "ms", Align: module.AlignRight}},
+		Rows: [][]module.Cell{
+			{{Text: "14:18:01"}, {Text: "GET"}, {Text: "/api/users"}, {Text: "200", Severity: module.SevOK}, {Text: "12"}},
+			{{Text: "14:18:02"}, {Text: "POST"}, {Text: "/login"}, {Text: "500", Severity: module.SevError}, {Text: "1530", Severity: module.SevWarn}},
+		},
+	})
+	ng.Emit("nginx.status", module.StatData{Items: []module.KV{{Key: "2xx", Value: "120"}, {Key: "4xx", Value: "7", Severity: module.SevWarn}, {Key: "5xx", Value: "1", Severity: module.SevError}}})
+	ts := time.Date(2026, 1, 2, 14, 18, 0, 0, time.UTC)
+	ng.Emit("nginx.errors", module.LogLine{Time: ts, Level: module.LevelError, Source: "nginx.error", Text: "connect() failed (111: Connection refused) while connecting to upstream"})
+	lg.Emit("logs.stream", module.LogLine{Time: ts, Level: module.LevelInfo, Source: "syslog", Text: "Started Session 42 of user deploy."})
+	lg.Emit("logs.stream", module.LogLine{Time: ts, Level: module.LevelWarn, Source: "laravel.log", Text: "Slow query detected (1.2s)"})
+	bus.SetStatus("system", module.ModuleStatus{State: module.OK, Message: "ok"})
+	bus.SetStatus("nginx", module.ModuleStatus{State: module.Warn, Message: "add $request_time to log_format"})
+	bus.Sync()
+}
+
+func (f *fixture) resize(w, h int) {
+	f.m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+}
+
+func key(s string) tea.KeyPressMsg {
+	switch s {
+	case "tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab}
+	case "shift+tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	case "enter":
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "esc":
+		return tea.KeyPressMsg{Code: tea.KeyEscape}
+	case "ctrl+c":
+		return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+	}
+	r := []rune(s)[0]
+	return tea.KeyPressMsg{Code: r, Text: s}
+}
+
+func (f *fixture) press(s string) tea.Cmd {
+	_, cmd := f.m.Update(key(s))
+	return cmd
+}
+
+func eventually(t *testing.T, cond func() bool, what string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout: %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestGoldenLayouts(t *testing.T) {
+	for _, size := range [][2]int{{80, 28}, {120, 30}, {200, 40}} {
+		t.Run(fmt.Sprintf("%dcols", size[0]), func(t *testing.T) {
+			f := newFixture(t)
+			f.resize(size[0], size[1])
+			got := f.m.Content()
+			lines := strings.Split(got, "\n")
+			if len(lines) != size[1] {
+				t.Errorf("frame has %d lines, want %d", len(lines), size[1])
+			}
+			for i, l := range lines {
+				if w := len([]rune(l)); w > size[0] { // plain theme: runes == cells here
+					t.Errorf("line %d has %d runes > %d: %q", i, w, size[0], l)
+				}
+			}
+			path := filepath.Join("..", "..", "testdata", "ui", fmt.Sprintf("overview_%d.golden", size[0]))
+			if *update {
+				os.MkdirAll(filepath.Dir(path), 0o755)
+				if err := os.WriteFile(path, []byte(got+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("missing golden (run with -update): %v", err)
+			}
+			if strings.TrimSuffix(string(want), "\n") != got {
+				t.Errorf("frame differs from %s (run with -update after checking):\n%s", path, got)
+			}
+		})
+	}
+}
+
+func TestResponsiveStackingAndHeader(t *testing.T) {
+	f := newFixture(t)
+	f.resize(120, 30)
+	wide := f.m.Content()
+	if !strings.Contains(strings.Split(wide, "\n")[0], "up 14d0h") || !strings.Contains(wide, "● nginx") {
+		t.Errorf("wide header: %q", strings.Split(wide, "\n")[0])
+	}
+	f.resize(50, 30)
+	narrow := strings.Split(f.m.Content(), "\n")
+	if strings.Contains(narrow[0], "up 14d") || strings.Contains(narrow[0], "nginx") {
+		t.Errorf("narrow header must be shortened: %q", narrow[0])
+	}
+}
+
+func TestKeysFocusZoomPause(t *testing.T) {
+	f := newFixture(t)
+	f.resize(120, 30)
+	ids := f.m.pageIDs()
+
+	f.press("tab")
+	f.press("tab")
+	if f.m.focus != 2 {
+		t.Errorf("focus %d", f.m.focus)
+	}
+	f.press("shift+tab")
+	if f.m.focus != 1 {
+		t.Errorf("focus %d", f.m.focus)
+	}
+	for range ids { // wraps around
+		f.press("shift+tab")
+	}
+	if f.m.focus != 1 {
+		t.Errorf("wrap: focus %d", f.m.focus)
+	}
+
+	f.press("enter")
+	if !f.m.zoom || !strings.Contains(f.m.Content(), "memory") || strings.Contains(f.m.Content(), "disk") {
+		t.Errorf("zoom view:\n%s", f.m.Content())
+	}
+	f.press("esc")
+	if f.m.zoom {
+		t.Error("esc must leave zoom")
+	}
+
+	f.press("p")
+	if !f.m.paused || !strings.Contains(f.m.Content(), "PAUSED") {
+		t.Error("pause not shown")
+	}
+	f.bus.Emitter("system").Emit("system.cpu", module.GaugeData{Label: "cpu", Value: 5, Max: 100, Unit: "%"})
+	f.bus.Sync()
+	f.m.Update(tickMsg(time.Now()))
+	if !strings.Contains(f.m.Content(), "37%") {
+		t.Error("paused frame must not change")
+	}
+	f.press("p")
+	f.m.Update(tickMsg(time.Now()))
+	if !strings.Contains(f.m.Content(), "5%") || strings.Contains(f.m.Content(), "PAUSED") {
+		t.Error("resume must show new data")
+	}
+
+	f.press("?")
+	if !f.m.help || !strings.Contains(f.m.Content(), "add $request_time") {
+		t.Errorf("help should list module hints:\n%s", f.m.Content())
+	}
+	f.press("esc")
+	if f.m.help {
+		t.Error("esc closes help")
+	}
+}
+
+func TestQuit(t *testing.T) {
+	for _, k := range []string{"q", "ctrl+c"} {
+		f := newFixture(t)
+		f.resize(80, 24)
+		cmd := f.press(k)
+		if cmd == nil {
+			t.Fatalf("%s: no command", k)
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Errorf("%s: not a quit", k)
+		}
+	}
+}
+
+func TestPageSwitchRequestsVisibleWidgets(t *testing.T) {
+	f := newFixture(t)
+	f.resize(120, 30)
+	eventually(t, func() bool { return len(f.vis.last()) == 9 }, "initial visible set (page 1)")
+
+	f.press("2")
+	eventually(t, func() bool { l := f.vis.last(); return len(l) == 1 && l[0] == "system.processes" }, "page 2 visible set")
+	if !strings.Contains(f.m.Content(), "php-fpm") {
+		t.Error("page 2 not rendered")
+	}
+	f.press("9") // no such page: ignored
+	if f.m.page != 1 {
+		t.Error("page changed to a nonexistent page")
+	}
+	f.press("1")
+	eventually(t, func() bool { return len(f.vis.last()) == 9 }, "back to page 1")
+}
+
+func TestRedrawOnlyWhenDirty(t *testing.T) {
+	f := newFixture(t)
+	f.resize(120, 30)
+	f.m.view = "sentinel"
+	f.m.lastVer = f.bus.Version()
+	f.m.hdrAt = time.Now()
+	f.m.o.Now = time.Now
+	f.m.Update(tickMsg(time.Now()))
+	if f.m.view != "sentinel" {
+		t.Error("tick without changes must not re-render")
+	}
+	f.bus.Emitter("system").Emit("system.cpu", module.GaugeData{Value: 1, Max: 100})
+	f.bus.Sync()
+	f.m.Update(tickMsg(time.Now()))
+	if f.m.view == "sentinel" {
+		t.Error("tick after new data must re-render")
+	}
+}
+
+func TestEmptyLayoutMessage(t *testing.T) {
+	f := newFixture(t)
+	f.m.o.Layout = layout.Layout{}
+	f.resize(80, 10)
+	if !strings.Contains(f.m.Content(), "no widgets to show") {
+		t.Errorf("%s", f.m.Content())
+	}
+	f.press("tab") // must not panic on an empty layout
+	f.press("enter")
+}
