@@ -10,6 +10,7 @@ Status: **v0.1** (core, `system`, `logs`, `nginx`). See [SPEC.md](SPEC.md) for t
 
     make build            # needs Go 1.27+
     ./bin/stacktop        # or: --preset prod, --config my.yaml
+    ./bin/stacktop demo   # look around with made-up data, no server needed
     ./bin/stacktop help   # commands and options
     ./bin/stacktop doctor        # what was detected, which config loaded, which files are readable (paste into bug reports)
 

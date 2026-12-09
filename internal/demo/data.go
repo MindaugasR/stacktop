@@ -1,0 +1,197 @@
+package demo
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/MindaugasR/stacktop/pkg/module"
+)
+
+func (g *gen) spark(id, label string, v float64, unit string) {
+	g.emit(id, module.SparklineData{Label: label, Point: v, Unit: unit})
+}
+
+// points emits one point to every sparkline.
+func (g *gen) points(time.Time) {
+	rx, tx := g.wave(1.2e6, 6e5, 40, 0), g.wave(8e4, 4e4, 25, 1)
+	g.spark("system.network", fmt.Sprintf("↓%s/s ↑%s/s", module.FormatBytes(rx), module.FormatBytes(tx)), rx+tx, "B/s")
+	rate := g.wave(42, 25, 50, 0)
+	g.spark("nginx.traffic", fmt.Sprintf("%.1f req/s", rate), rate, "req/s")
+	q := g.wave(1850, 900, 45, 0.5)
+	g.spark("mysql.qps", fmt.Sprintf("%.0f queries/s", q), q, "q/s")
+	th := g.wave(4, 3, 30, 0)
+	g.spark("mysql.threads", fmt.Sprintf("%.0f running", th), th, "")
+	tr := g.wave(2.4e6, 1e6, 35, 2)
+	g.spark("mysql.traffic", module.FormatBytes(tr)+"/s", tr, "B/s")
+	mm := g.wave(3.1e9, 6e7, 90, 0)
+	g.spark("mysql.memory", module.FormatBytes(mm), mm, "B")
+	mc := g.wave(38, 22, 40, 1)
+	g.spark("mysql.cpu", fmt.Sprintf("%.0f%%", mc), mc, "%")
+	act := g.wave(6, 4, 33, 0)
+	g.spark("phpfpm.active", fmt.Sprintf("%.0f busy", act), act, "")
+	rr := g.wave(38, 20, 50, 0.4)
+	g.spark("phpfpm.rate", fmt.Sprintf("%.1f req/s", rr), rr, "req/s")
+	pm := g.wave(7.5e8, 4e7, 80, 0)
+	g.spark("phpfpm.memory", module.FormatBytes(pm), pm, "B")
+	pc := g.wave(55, 30, 37, 0)
+	g.spark("phpfpm.cpu", fmt.Sprintf("%.0f%%", pc), pc, "%")
+	pq := g.wave(1.2, 1.2, 28, 0)
+	if g.n%9 > 5 {
+		pq = 0
+	}
+	g.spark("phpfpm.queue", fmt.Sprintf("%.0f waiting", pq), pq, "")
+}
+
+// snapshots replaces gauges, stats and tables.
+func (g *gen) snapshots(now time.Time) {
+	const gib = 1 << 30
+	g.emit("system.cpu", module.GaugeData{Label: "8 cores", Value: g.wave(37, 20, 42, 0), Max: 100, Unit: "%"})
+	g.emit("system.memory", module.GaugeData{Label: "memory", Value: g.wave(6.2, 0.15, 70, 0) * gib, Max: 16 * gib, Unit: "B"})
+	g.emit("system.disk", module.GaugeData{Label: "/", Value: 118 * gib, Max: 250 * gib, Unit: "B"})
+	g.emit("system.processes", tbl([]string{">PID", "USER", ">CPU%", ">MEM", "COMMAND"},
+		[]string{"2210", "mysql", fmt.Sprintf("%.1f", g.wave(38, 15, 40, 1)), "3.1G", "mysqld"},
+		[]string{"3341", "www-data", fmt.Sprintf("%.1f", g.wave(21, 10, 30, 0)), "128M", "php-fpm: pool www"},
+		[]string{"3342", "www-data", fmt.Sprintf("%.1f", g.wave(18, 10, 31, 1)), "131M", "php-fpm: pool www"},
+		[]string{"1180", "www-data", fmt.Sprintf("%.1f", g.wave(6, 3, 44, 0)), "42M", "nginx: worker process"},
+		[]string{"905", "root", "1.2", "88M", "dockerd"},
+		[]string{"1", "root", "0.1", "12M", "systemd"}))
+	g.emit("system.cpu.info", stat("model", "AMD EPYC 7543 32-Core", "clock", "2.8 GHz", "load", "0.84 0.91 0.88",
+		"user", "29%", "system", "7%", "iowait", "1%", "idle", "63%"))
+	g.emit("system.cpu.cores", tbl([]string{"CPU", ">USE%", ">MHZ"},
+		[]string{"cpu0", fmt.Sprintf("%.0f", g.wave(40, 20, 30, 0)), "2800"},
+		[]string{"cpu1", fmt.Sprintf("%.0f", g.wave(35, 20, 31, 1)), "2790"},
+		[]string{"cpu2", fmt.Sprintf("%.0f", g.wave(30, 20, 32, 2)), "2801"},
+		[]string{"cpu3", fmt.Sprintf("%.0f", g.wave(42, 20, 33, 3)), "2799"}))
+	g.emit("system.memory.info", stat("total", "16.0G", "used", "6.2G", "cache", "7.9G", "free", "1.9G", "swap", "0 / 2.0G"))
+	g.emit("system.disk.mounts", tbl([]string{"MOUNT", "DEVICE", ">SIZE", ">USED", ">USE%"},
+		[]string{"/", "/dev/nvme0n1p2", "250G", "118G", "47%"},
+		[]string{"/var/lib/mysql", "/dev/nvme1n1", "500G", "212G", "42%"}))
+	g.emit("system.disk.io", tbl([]string{"DEVICE", ">READ/s", ">WRITE/s", ">BUSY%"},
+		[]string{"nvme0n1", "1.2M", "640K", "3"}, []string{"nvme1n1", "8.4M", "11.2M", "18"}))
+	g.emit("system.network.ifaces", tbl([]string{"IFACE", ">RX/s", ">TX/s", ">RX TOTAL", ">TX TOTAL", ">ERR"},
+		[]string{"eth0", "1.2M", "80K", "412G", "96G", "0"}))
+	g.emit("system.network.top", tbl([]string{"CONNECTION", ">RX/s", ">TX/s", ">RX TOTAL", ">TX TOTAL"},
+		[]string{"10.0.0.5:51120 → :443", "420K", "30K", "1.1G", "88M"},
+		[]string{"10.0.0.9:44018 → :3306", "380K", "1.4M", "2.2G", "9.1G"},
+		[]string{"203.0.113.7:60322 → :443", "120K", "9K", "400M", "21M"}))
+
+	g.emit("nginx.status", stat("requests", "2514", "2xx", "2398", "3xx", "41", "4xx", "58", "5xx", "17", "avg", "38 ms", "max", "1240 ms"))
+	g.emit("nginx.requests", sev(g.requestRows(now, 14), 1, statusSev))
+	g.emit("nginx.slowest", tbl([]string{"time", ">status", "method", "path", ">ms"},
+		[]string{now.Add(-40 * time.Second).Format("15:04:05"), "200", "GET", "/reports/monthly", "1240"},
+		[]string{now.Add(-95 * time.Second).Format("15:04:05"), "200", "POST", "/api/orders", "860"},
+		[]string{now.Add(-3 * time.Minute).Format("15:04:05"), "200", "GET", "/search?q=lamp", "512"}))
+
+	g.emit("mysql.stats", stat("queries/s", fmt.Sprintf("%.0f", g.wave(1850, 900, 45, 0.5)), "threads", "9 (4 running)",
+		"connections", "47 / 500", "slow queries", "312", "table cache", "98% hit"))
+	g.emit("mysql.queries", tbl([]string{">ID", "USER", "DB", ">TIME", "STATE", "QUERY"},
+		[]string{"88121", "shop", "shop", "4.8s", "Sending data", "SELECT o.id, SUM(i.qty * i.price) FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.created_at > ? GROUP BY o.id"},
+		[]string{"88140", "shop", "shop", "0.9s", "updating", "UPDATE stock SET qty = qty - ? WHERE sku = ?"},
+		[]string{"88155", "shop", "shop", "0.1s", "executing", "SELECT * FROM customers WHERE email = ?"}))
+	g.emit("mysql.innodb", stat("buffer pool", "8.0G", "filled", "94%", "dirty", "1.8%", "hit rate", "99.7%", "row reads/s", "48k", "row locks", "2 waiting"))
+	g.emit("mysql.commands", stat("select/s", "1420", "insert/s", "180", "update/s", "96", "delete/s", "12", "commit/s", "140", "full scans/s", "3", "tmp tables/s", "11"))
+	g.emit("mysql.locks", tbl([]string{">WAIT", ">WAITING", ">BLOCKED BY", "WAITING QUERY", "BLOCKING QUERY"},
+		[]string{"3s", "88140", "88102", "UPDATE stock SET qty = qty - ? WHERE sku = ?", "UPDATE stock SET qty = ? WHERE sku = ?"}))
+	g.emit("mysql.replication", stat("role", "primary", "replicas", "1 connected", "lag", "0 s"))
+	g.emit("mysql.sizes", tbl([]string{"TABLE", ">ROWS", ">DATA", ">INDEX", ">TOTAL"},
+		[]string{"shop.order_items", "48.2M", "6.1G", "3.4G", "9.5G"},
+		[]string{"shop.orders", "12.0M", "2.2G", "1.1G", "3.3G"},
+		[]string{"shop.customers", "810K", "180M", "96M", "276M"}))
+	g.emit("mysql.digest", tbl([]string{"STATEMENT", ">COUNT", ">AVG", ">TOTAL", ">EXAM/SENT"},
+		[]string{"SELECT * FROM order_items WHERE order_id = ?", "9.8M", "1.1ms", "3h 0m", "1/1"},
+		[]string{"SELECT o.id , SUM ( i.qty * i.price ) FROM orders o JOIN …", "4210", "3.2s", "3h 44m", "612k/140"},
+		[]string{"UPDATE stock SET qty = qty - ? WHERE sku = ?", "1.2M", "4.0ms", "1h 20m", "1/0"}))
+
+	g.emit("phpfpm.pool", stat("pool", "www", "workers", fmt.Sprintf("%.0f busy / 20", g.wave(6, 4, 33, 0)), "idle", "14",
+		"listen queue", "0", "slow requests", "17", "max children reached", "0"))
+	g.emit("phpfpm.workers", tbl([]string{">PID", "STATE", ">TIME", ">CPU%", ">MEM", "REQUEST"},
+		[]string{"3341", "Running", "0.8s", "41", "128M", "POST /api/orders"},
+		[]string{"3342", "Running", "0.2s", "22", "131M", "GET /products/42"},
+		[]string{"3347", "Idle", "", "0", "124M", "GET /"},
+		[]string{"3350", "Idle", "", "0", "126M", "GET /api/cart"}))
+	g.emit("phpfpm.top", tbl([]string{"PATH", ">COUNT", ">AVG ms", ">5xx"},
+		[]string{"/api/orders/{id}", "812", "96", "3"},
+		[]string{"/products/{id}", "640", "41", "0"},
+		[]string{"/api/cart", "412", "22", "0"},
+		[]string{"/reports/monthly", "12", "1240", "1"}))
+	g.emit("phpfpm.pools", tbl([]string{"POOL", ">BUSY", ">QUEUE", ">REQ/s", ">SLOW", ">MEM"},
+		[]string{"www", "6/20", "0", "38", "17", "1.9G"}, []string{"admin", "1/5", "0", "2", "0", "210M"}))
+
+	g.emit("docker.containers", tbl([]string{"NAME", "IMAGE", "STATUS", ">CPU%", ">MEM", ">MEM%"},
+		[]string{"shop-php", "shop/php:8.3-fpm", "Up 3 days", fmt.Sprintf("%.1f", g.wave(40, 15, 30, 0)), "412M", "5.1"},
+		[]string{"shop-nginx", "nginx:1.28", "Up 3 days", "2.1", "38M", "0.5"},
+		[]string{"shop-redis", "redis:7", "Up 3 days", "0.6", "64M", "0.8"},
+		[]string{"shop-mysql", "percona:8.0", "Up 3 days", fmt.Sprintf("%.1f", g.wave(35, 15, 40, 1)), "3.1G", "19.4"}))
+	g.emit("systemd.services", sev(tbl([]string{"UNIT", "STATE", "DESCRIPTION"},
+		[]string{"backup.service", "failed", "Nightly backup"},
+		[]string{"nginx.service", "active", "A high performance web server"},
+		[]string{"mysql.service", "active", "MySQL Community Server"},
+		[]string{"php8.3-fpm.service", "active", "The PHP 8.3 FastCGI Process Manager"},
+		[]string{"redis-server.service", "active", "Advanced key-value store"}), 1, func(s string) module.Severity {
+		if s == "failed" {
+			return module.SevError
+		}
+		return module.SevOK
+	}))
+	g.emit("systemd.unit", stat("unit", "php8.3-fpm.service", "state", "active (running)", "since", "3 days ago", "memory", "1.9G", "tasks", "22"))
+}
+
+func (g *gen) requestRows(now time.Time, n int) module.TableData {
+	paths := []string{"/", "/products/42", "/api/cart", "/api/orders", "/login", "/search?q=lamp", "/missing", "/api/orders/812"}
+	td := module.TableData{Columns: tbl([]string{"time", ">status", "method", "path", ">ms"}).Columns}
+	for i := 0; i < n; i++ {
+		p := paths[(g.n*3+i*5)%len(paths)]
+		status, ms := "200", 8+g.r.IntN(90)
+		switch p {
+		case "/missing":
+			status = "404"
+		case "/api/orders/812":
+			status, ms = "502", 30
+		case "/login":
+			status = "302"
+		}
+		method := "GET"
+		if p == "/api/orders" || p == "/login" {
+			method = "POST"
+		}
+		td.Rows = append(td.Rows, []module.Cell{{Text: now.Add(-time.Duration(i) * 700 * time.Millisecond).Format("15:04:05")},
+			{Text: status}, {Text: method}, {Text: p}, {Text: fmt.Sprint(ms)}})
+	}
+	return td
+}
+
+// logs emits one new line to every log widget that is on screen.
+func (g *gen) logs(t time.Time) {
+	line := func(id, src string, lvl module.Level, text string) {
+		if g.want(id) {
+			g.rt.Emit.Emit(id, module.LogLine{Time: t, Level: lvl, Source: src, Text: text})
+		}
+	}
+	line("mysql.history", g.pick([]string{"shop@10.0.0.5", "shop@10.0.0.9", "admin@127.0.0.1"}), module.LevelInfo,
+		g.pick([]string{"   1.1ms  rows 1/1  SELECT * FROM order_items WHERE order_id = ?",
+			"   0.4ms  rows 1/1  SELECT * FROM customers WHERE email = ?",
+			"   4.0ms  rows 1/0  UPDATE stock SET qty = qty - ? WHERE sku = ?",
+			"   2.2ms  rows 12/12  SELECT id, name, price FROM products WHERE category_id = ? ORDER BY name"}))
+	if g.r.IntN(12) == 0 {
+		g.rare(t)
+	}
+	line("phpfpm.access", "www", module.LevelInfo, g.pick([]string{"GET /products/42 200 41ms 6M", "POST /api/orders 201 96ms 8M", "GET /api/cart 200 22ms 4M"}))
+	line("logs.stream", g.pick([]string{"laravel.log", "syslog", "nginx.error"}), module.LevelInfo,
+		g.pick([]string{"local.INFO: order 8123 paid", "Started Session 412 of User deploy.", "queue: processed App\\Jobs\\SendInvoice in 212ms", "cron: (www-data) CMD (php artisan schedule:run)"}))
+	line("docker.logs", "shop-php", module.LevelInfo, g.pick([]string{"[INFO] request handled in 41ms", "[INFO] cache hit products:42", "[INFO] queue: job done"}))
+	line("system.network.conns", "tcp", module.LevelInfo, g.pick([]string{"open  10.0.0.5:51120 → :443 eth0", "close 10.0.0.9:44018 → :3306 eth0", "open  203.0.113.7:60400 → :443 eth0"}))
+}
+
+// rare emits the slow queries and errors that make the screen interesting.
+func (g *gen) rare(t time.Time) {
+	line := func(id, src string, lvl module.Level, text string) {
+		if g.want(id) {
+			g.rt.Emit.Emit(id, module.LogLine{Time: t, Level: lvl, Source: src, Text: text})
+		}
+	}
+	line("mysql.slow", "shop", module.LevelWarn, "  4.8s  rows 612000/140  SELECT o.id, SUM(i.qty * i.price) FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.created_at > ? GROUP BY o.id")
+	line("nginx.errors", "nginx.error", module.LevelError, "connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.7, request: \"GET /api/orders/812 HTTP/1.1\"")
+	line("phpfpm.slow", "www", module.LevelWarn, "[pool www] pid 3341 script_filename = /var/www/shop/public/index.php  app.php:88 App\\Report->build()")
+	line("mysql.errors", "mysql", module.LevelWarn, "[Warning] Aborted connection 88102 to db: 'shop' user: 'shop' host: '10.0.0.9' (Got timeout reading communication packets)")
+	line("phpfpm.errors", "php-fpm", module.LevelError, "PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted in /var/www/shop/app/Report.php on line 212")
+}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/MindaugasR/stacktop/internal/config"
 	"github.com/MindaugasR/stacktop/internal/core"
+	"github.com/MindaugasR/stacktop/internal/demo"
 	"github.com/MindaugasR/stacktop/internal/layout"
 	"github.com/MindaugasR/stacktop/internal/services"
 	"github.com/MindaugasR/stacktop/internal/ui"
@@ -36,6 +37,7 @@ Usage:
 
 Commands:
   (none)    start the dashboard
+  demo      the dashboard with made-up data, to look around without a server
   doctor    print what was detected, which config loaded and which files are readable
   version   print the version
   help      this text
@@ -83,7 +85,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch cmd {
 	case "":
-		if err := runApp(*cfgPath, *preset); err != nil {
+		if err := runApp(*cfgPath, *preset, false); err != nil {
+			fmt.Fprintf(stderr, "stacktop: %v\n", err)
+			return 1
+		}
+		return 0
+	case "demo":
+		if err := runApp(*cfgPath, *preset, true); err != nil {
 			fmt.Fprintf(stderr, "stacktop: %v\n", err)
 			return 1
 		}
@@ -102,19 +110,29 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-func runApp(cfgPath, preset string) error {
-	loaded, err := config.Load(config.LoadOptions{
+func runApp(cfgPath, preset string, demoMode bool) error {
+	lo := config.LoadOptions{
 		SystemPath:   config.SystemPath,
 		UserPath:     config.UserPath(),
 		ExplicitPath: cfgPath,
 		Flags:        config.Overrides{Preset: preset},
-	})
+	}
+	if demoMode { // the same on every machine: no user files, richest preset
+		lo.SystemPath, lo.UserPath = "", ""
+		if preset == "" && cfgPath == "" {
+			lo.Flags.Preset = "dev"
+		}
+	}
+	loaded, err := config.Load(lo)
 	if err != nil {
 		return err
 	}
 	cfg := loaded.Config
 
 	reg, err := core.DefaultRegistry()
+	if demoMode {
+		reg, err = core.NewRegistry(demo.Modules(module.Registered())...)
+	}
 	if err != nil {
 		return err
 	}
@@ -122,12 +140,20 @@ func runApp(cfgPath, preset string) error {
 	defer svc.Close()
 
 	// Detect what runs on this server, in parallel and within a short budget.
-	results := core.RunDetectors(context.Background(), reg, services.OSEnv{}, core.DefaultDetectTimeout)
+	var results []core.DetectResult
+	if demoMode {
+		for _, m := range reg.Modules() {
+			results = append(results, core.DetectResult{Module: m.Name(), Detection: module.Detection{Found: true, Confidence: 1}})
+		}
+	} else {
+		results = core.RunDetectors(context.Background(), reg, services.OSEnv{}, core.DefaultDetectTimeout)
+	}
 	found := map[string]bool{}
 	for _, r := range results {
 		found[r.Module] = r.Detection.Found
 	}
-	lay := layout.Build(cfg, reg, func(m string) bool { return found[m] })
+	detected := func(m string) bool { return found[m] }
+	lay := layout.Build(cfg, reg, detected)
 
 	bus := core.NewBus(core.BusOptions{Registry: reg, Mask: svc.Mask})
 	bus.Start()
@@ -139,6 +165,11 @@ func runApp(cfgPath, preset string) error {
 	sched.ApplyDetections(results)
 	defer sched.StopAll() // each module gets at most 1 s to stop (SPEC §5.2)
 
+	header := func() ui.HeaderInfo { return headerInfo(svc.Proc()) }
+	if demoMode {
+		host, up, load := demo.Header()
+		header = func() ui.HeaderInfo { return ui.HeaderInfo{Host: host, Uptime: up, Load: load} }
+	}
 	return ui.Run(ui.Options{
 		Source:   bus,
 		Visible:  sched,
@@ -148,8 +179,20 @@ func runApp(cfgPath, preset string) error {
 		Theme:    cfg.Theme,
 		MaxFPS:   cfg.UI.MaxFPS,
 		Modules:  moduleOrder(reg),
-		Header:   func() ui.HeaderInfo { return headerInfo(svc.Proc()) },
+		Header:   header,
 		Warnings: lay.Warnings,
+		Actions: ui.Actions{
+			Presets:       presets.Names,
+			ModuleWidgets: reg.ModuleWidgets,
+			SetInterval:   sched.SetInterval,
+			SwitchPreset: func(name string) (layout.Layout, string, error) {
+				l, err := config.Load(config.LoadOptions{Flags: config.Overrides{Preset: name}})
+				if err != nil {
+					return layout.Layout{}, "", err
+				}
+				return layout.Build(l.Config, reg, detected), "", nil
+			},
+		},
 	})
 }
 
