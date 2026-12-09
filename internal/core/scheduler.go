@@ -35,6 +35,7 @@ type Scheduler struct {
 	cancelRoot context.CancelFunc
 	detections map[string]module.Detection
 	running    map[string]*instance
+	overrides  map[string]map[string]any // set while running (`:interval`): module -> config key -> value
 }
 
 type instance struct {
@@ -63,6 +64,7 @@ func NewScheduler(o SchedulerOptions) *Scheduler {
 		o: o, root: root, cancelRoot: cancel,
 		detections: map[string]module.Detection{},
 		running:    map[string]*instance{},
+		overrides:  map[string]map[string]any{},
 	}
 }
 
@@ -236,6 +238,72 @@ func (s *Scheduler) StopAll() {
 	clear(s.running)
 }
 
+// systemIntervals are the per-widget collection intervals of the system module.
+var systemIntervals = []string{"cpu", "memory", "disk", "network", "processes"}
+
+// SetInterval changes how often a module collects, for this session. The name
+// is a module (its `interval`) or one of the system module's widgets (cpu,
+// memory, disk, network, processes). A running module is restarted with the
+// new value; a stopped one picks it up when it starts.
+func (s *Scheduler) SetInterval(name string, every time.Duration) error {
+	if every < 250*time.Millisecond || every > time.Hour {
+		return fmt.Errorf("interval %s: want between 250ms and 1h", every)
+	}
+	mod, key, nested := name, "interval", false
+	if _, ok := s.o.Registry.Module(name); !ok {
+		if !slices.Contains(systemIntervals, name) {
+			return fmt.Errorf("%q is neither a module nor one of %v", name, systemIntervals)
+		}
+		mod, key, nested = "system", name, true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.root.Err() != nil {
+		return fmt.Errorf("stopping")
+	}
+	o := s.overrides[mod]
+	if o == nil {
+		o = map[string]any{}
+		s.overrides[mod] = o
+	}
+	if nested {
+		sub, _ := o["intervals"].(map[string]any)
+		if sub == nil {
+			sub = map[string]any{}
+		}
+		sub[key] = every.String()
+		o["intervals"] = sub
+	} else {
+		o[key] = every.String()
+	}
+	if inst, up := s.running[mod]; up {
+		widgets := inst.widgets
+		s.stopLocked(mod, inst)
+		if m, ok := s.o.Registry.Module(mod); ok {
+			s.startLocked(m, widgets)
+		}
+	}
+	return nil
+}
+
+// applyOverrides lays the session's overrides over a module's config.
+func (s *Scheduler) applyOverrides(name string, cfg module.Config) {
+	for k, v := range s.overrides[name] {
+		if sub, ok := v.(map[string]any); ok { // intervals: merge key by key
+			merged := map[string]any{}
+			for sk, sv := range cfg.Sub(k) {
+				merged[sk] = sv
+			}
+			for sk, sv := range sub {
+				merged[sk] = sv
+			}
+			cfg[k] = merged
+			continue
+		}
+		cfg[k] = v
+	}
+}
+
 // mergedConfig combines the user's section with Detection.Details. Detected
 // values are defaults; user values win, except the literal "auto", which keeps
 // the detected value.
@@ -261,6 +329,7 @@ func (s *Scheduler) mergedConfig(name string) module.Config {
 	if len(det) > 0 {
 		cfg["detected"] = det
 	}
+	s.applyOverrides(name, cfg)
 	return cfg
 }
 

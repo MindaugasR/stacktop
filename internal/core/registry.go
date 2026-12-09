@@ -112,5 +112,16 @@ func (r *Registry) Widget(id string) (WidgetInfo, bool) {
 	return w, ok
 }
 
+// ModuleWidgets lists the widget ids of one module in registration order.
+func (r *Registry) ModuleWidgets(name string) []string {
+	var out []string
+	for _, id := range r.order {
+		if r.widgets[id].Module == name {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // WidgetIDs lists all widget ids in registration order.
 func (r *Registry) WidgetIDs() []string { return r.order }

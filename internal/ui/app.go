@@ -55,6 +55,7 @@ type Options struct {
 	Header   func() HeaderInfo
 	Now      func() time.Time
 	Warnings []string // layout problems, shown in help
+	Actions  Actions  // what `:` commands may change
 }
 
 type tickMsg time.Time
@@ -72,9 +73,13 @@ type Model struct {
 	zframe  bool              // this view exists only to zoom one widget opened from another zoom
 	filters map[string]filter // by widget id: what `/` typed
 	prompt  *prompt           // the input line while one is open
-	sub     []layout.Page     // screens of the zoom view we are in; nil at the top level
-	key     string            // what opened them (a zoom key); "" at the top level
-	parents []viewState       // the screens we came from, nearest last
+	info    []string          // text shown over the page by a command; esc closes
+	msg     string            // last command result, shown in the footer for a while
+	msgBad  bool
+	msgAt   time.Time
+	sub     []layout.Page // screens of the zoom view we are in; nil at the top level
+	key     string        // what opened them (a zoom key); "" at the top level
+	parents []viewState   // the screens we came from, nearest last
 	paused  bool
 	help    bool
 	frozen  *frozenSource
@@ -401,6 +406,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		// Redraw only when something changed; this is the fps throttle.
 		dirty := m.refreshHeader()
+		if m.msg != "" {
+			if _, live := m.currentNotice(); !live {
+				m.msg, dirty = "", true
+			}
+		}
 		if !m.paused && m.o.Source.Version() != m.lastVer {
 			dirty = true
 		}
@@ -438,12 +448,18 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "?":
 		m.help = !m.help
+	case ":":
+		if !m.help {
+			m.prompt, m.info = &prompt{kind: ':'}, nil
+		}
 	case "/":
 		if id := m.focusedID(); id != "" && !m.help {
 			m.prompt = &prompt{kind: '/', buf: []rune(m.filters[id].raw), id: id}
 		}
 	case "esc":
-		if m.help {
+		if m.info != nil {
+			m.info = nil
+		} else if m.help {
 			m.help = false
 		} else if m.zoom && !m.zframe {
 			m.zoom, m.zfocus = false, 0
@@ -533,8 +549,15 @@ func (m *Model) onPromptKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "enter":
 		m.prompt = nil
+		if p.kind == ':' {
+			if m.runCommand(strings.TrimSpace(string(p.buf))) {
+				return m, tea.Quit
+			}
+		}
 	case "esc":
-		m.setFilter(p.id, "")
+		if p.kind == '/' {
+			m.setFilter(p.id, "")
+		}
 		m.prompt = nil
 	case "backspace":
 		if len(p.buf) > 0 {
@@ -589,6 +612,8 @@ func (m *Model) render() string {
 	bodyH := max(m.h-2, 1)
 	var body []string
 	switch {
+	case m.info != nil:
+		body = renderPanel(m.th, "command", normalize(m.info, max(m.w-2, 0), max(bodyH-2, 0)), m.w, bodyH, true)
 	case m.help:
 		body = m.renderHelp(m.w, bodyH)
 	case len(m.pages()) == 0:
@@ -935,7 +960,9 @@ func (m *Model) renderFooter() string {
 	if p := m.prompt; p != nil {
 		line := m.th.Accent.Render(string(p.kind)) + " " + m.th.Text.Render(string(p.buf)) + m.th.Muted.Render("▌")
 		hint := "enter keep  esc clear  re:regex"
-		if f := m.filters[p.id]; f.err != nil {
+		if p.kind == ':' {
+			hint = "enter run  esc cancel  help for commands"
+		} else if f := m.filters[p.id]; f.err != nil {
 			hint = m.th.Warn.Render("invalid regex") + m.th.Muted.Render("  esc clear")
 		} else {
 			hint = m.th.Muted.Render(hint)
@@ -945,6 +972,13 @@ func (m *Model) renderFooter() string {
 			return padRight(clip(" "+line, m.w), m.w)
 		}
 		return " " + line + strings.Repeat(" ", gap) + hint
+	}
+	if msg, _ := m.currentNotice(); msg != "" {
+		st := m.th.Text
+		if m.msgBad {
+			st = m.th.Warn
+		}
+		return padRight(clip(" "+st.Render(msg), m.w), m.w)
 	}
 	keys := "tab focus  enter zoom  / filter  p pause  ? help  q quit"
 	if n := len(m.pages()); n > 1 {
@@ -985,6 +1019,7 @@ func (m *Model) renderHelp(w, h int) []string {
 		m.th.Accent.Render("Keys"),
 		"  tab / shift+tab   focus next / previous panel (inside a zoom: its panels)",
 		"  enter / esc       open the focused panel / back one level; » in a title = there is more behind it",
+		"  :                 command line: :<module>, :modules, :preset, :theme, :interval (:help lists them)",
 		"  /                 filter the focused panel (text, or re:regex); enter keeps it, esc clears it",
 		"  p                 pause / resume updates",
 		"  1-9               switch page",

@@ -199,3 +199,26 @@ func TestRuntimeConfigCarriesOtherModulesDetails(t *testing.T) {
 		t.Error("undetected modules must not be exposed")
 	}
 }
+
+func TestSetIntervalOverridesAndRestarts(t *testing.T) {
+	f := newSched(t)
+	f.a.gotRT = make(chan module.Runtime, 4)
+	f.s.cfgOverride(map[string]module.Config{"a": {"interval": "1s", "other": "x"}})
+	f.s.SetVisible([]string{"a.x"})
+	if rt := recv(t, f.a.gotRT, "first run"); rt.Config.String("interval", "") != "1s" {
+		t.Errorf("config = %v", rt.Config)
+	}
+	if err := f.s.SetInterval("a", 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	rt := recv(t, f.a.gotRT, "restart")
+	if rt.Config.String("interval", "") != "5s" || rt.Config.String("other", "") != "x" {
+		t.Errorf("override must win, rest stays: %v", rt.Config)
+	}
+	if err := f.s.SetInterval("a", time.Millisecond); err == nil {
+		t.Error("too small an interval is refused")
+	}
+	if err := f.s.SetInterval("nope", time.Second); err == nil {
+		t.Error("unknown name is refused")
+	}
+}

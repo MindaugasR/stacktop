@@ -248,6 +248,8 @@ Semantic only: green = OK, yellow = warning, red = error, accent = titles, muted
 ### 6.4 Commands
 `:mysql` (module full view), `:logs nginx` (switch log source), `:preset prod`, `:theme light`, `:interval cpu 2s`, `:save`, `:modules` (list detected modules and their status/hints).
 
+Implemented in v0.2: `:<module>` (the layout's `zoom:` screens for that module if any, else all its widgets, six to a screen), `:modules`, `:preset <name>` (the preset's layout alone; the config files' own `pages` are not reapplied), `:theme dark|light|tv|plain`, `:interval <module|cpu|memory|disk|network|processes> <duration>` (this session only; the module restarts with the new value), `:help`, `:q`. Results show in the footer for a few seconds; lists open over the page and `esc` closes them. `:logs` and `:save` come with v0.3 (layout editing).
+
 ### 6.5 Responsiveness
 - Below 100 columns: panels stack vertically, low-priority widgets (network, traffic) collapse to one-line summaries.
 - Below 60 columns: single column, header shortened.
