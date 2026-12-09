@@ -213,3 +213,69 @@ func servicesWithoutAddrs(t *testing.T, f *fx) module.Services {
 	t.Cleanup(func() { svc.Close() })
 	return svc
 }
+
+func TestTopConnSamplerRanksByRate(t *testing.T) {
+	f := newFx(t, nil)
+	v := &netView{}
+	v.bind(f.rt)
+	s := &topConnSampler{rt: f.rt, view: v}
+	if err := s.sample(f.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if f.rec.count(idNetTop) != 0 {
+		t.Fatal("rates need a baseline")
+	}
+	f.tick() // 1 s
+	f.bytes[0].BytesRecv += 2_000_000 // the web client downloads...
+	f.bytes[0].BytesSent += 1000
+	f.bytes[1].BytesSent += 50_000
+	if err := s.sample(f.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	td := f.rec.last(idNetTop).(module.TableData)
+	if len(td.Rows) != 3 {
+		t.Fatalf("%+v", td.Rows)
+	}
+	r := td.Rows[0]
+	got := []string{r[0].Text, r[1].Text, r[2].Text, r[3].Text, r[4].Text, r[5].Text, r[6].Text, r[7].Text}
+	want := []string{"eth0", "↓ in", ":80", "203.0.113.7:51322", "1.9M", "1000B", "2.0M", "2.4K"}
+	if !slices.Equal(got, want) {
+		t.Errorf("busiest = %q, want %q", got, want)
+	}
+	if r2 := td.Rows[1]; r2[0].Text != "eth1" || r2[1].Text != "↑ out" || r2[5].Text != "48.8K" {
+		t.Errorf("second = %+v", r2)
+	}
+
+	// the interface choice filters the table on the next sample
+	v.sel = "eth1"
+	f.tick()
+	s.sample(f.clk.Now())
+	if td := f.rec.last(idNetTop).(module.TableData); len(td.Rows) != 1 || td.Rows[0][0].Text != "eth1" {
+		t.Errorf("filtered: %+v", td.Rows)
+	}
+}
+
+func TestTopConnSamplerOnKernelWithoutByteCounters(t *testing.T) {
+	f := newFx(t, nil)
+	for i := range f.bytes {
+		f.bytes[i].HaveBytes = false
+	}
+	s := &topConnSampler{rt: f.rt, view: &netView{}}
+	if err := s.sample(f.clk.Now()); err == nil || !strings.Contains(err.Error(), "bytes per connection") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestClosingLineCarriesByteTotals(t *testing.T) {
+	f, s, _ := newNetFx(t)
+	f.bytes[1].BytesRecv, f.bytes[1].BytesSent = 90_000, 800
+	s.sample(f.clk.Now())
+	f.tick()
+	edit(t, f.root, "net/tcp", "   4: 1401A8C0:BC52 0900000A:0CEA 01", "   4: 1401A8C0:BC52 0900000A:0CEA 06")
+	f.bytes = append(f.bytes[:1], f.bytes[2:]...) // the kernel no longer lists the closed one
+	s.sample(f.clk.Now())
+	got := logTexts(f.rec)
+	if !hasLine(got, "✕ closed", ":48210 → 10.0.0.9:3306", "↓87.9K ↑800B") {
+		t.Errorf("%q", got)
+	}
+}

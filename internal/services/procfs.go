@@ -58,8 +58,10 @@ type ProcFS struct {
 	cpui  cacheEntry[module.CPUInfo]
 	tcp   cacheEntry[[]module.Conn]
 	addrs cacheEntry[map[string][]netip.Addr]
+	bytes cacheEntry[[]module.ConnBytes]
 
 	ifaceAddrs func() (map[string][]netip.Addr, error)
+	tcpBytes   func() ([]module.ConnBytes, error)
 }
 
 // NewProcFS returns a reader rooted at root (normally "/proc").
@@ -67,7 +69,7 @@ func NewProcFS(root string, clk module.Clock) *ProcFS {
 	if clk == nil {
 		clk = RealClock{}
 	}
-	return &ProcFS{root: root, clk: clk, ifaceAddrs: systemIfaceAddrs}
+	return &ProcFS{root: root, clk: clk, ifaceAddrs: systemIfaceAddrs, tcpBytes: systemTCPBytes}
 }
 
 var _ module.ProcFS = (*ProcFS)(nil)

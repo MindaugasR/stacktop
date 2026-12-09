@@ -20,6 +20,7 @@ const (
 	idDiskMounts = "system.disk.mounts"
 	idDiskIO     = "system.disk.io"
 	idNetIfaces  = "system.network.ifaces"
+	idNetTop     = "system.network.top"
 )
 
 func detailSpecs() []module.WidgetSpec {
@@ -30,6 +31,7 @@ func detailSpecs() []module.WidgetSpec {
 		{ID: idDiskMounts, Title: "mounts", Type: module.Table, Description: "Mounted filesystems and their usage"},
 		{ID: idDiskIO, Title: "disk i/o", Type: module.Table, Description: "Throughput and busy time per block device"},
 		{ID: idNetIfaces, Title: "interfaces", Type: module.Table, Description: "Rates, totals and errors per network interface"},
+		{ID: idNetTop, Title: "busiest connections", Type: module.Table, Description: "TCP connections by traffic, with bytes per second and totals"},
 		{ID: idConns, Title: "connections", Type: module.LogStream, Description: "TCP connections opening and closing, with direction and interface"},
 	}
 }
@@ -37,7 +39,7 @@ func detailSpecs() []module.WidgetSpec {
 // detailParent maps a detail widget to the interval key of its parent.
 var detailParent = map[string]string{
 	idCPUInfo: "cpu", idCPUCores: "cpu", idMemInfo: "memory",
-	idDiskMounts: "disk", idDiskIO: "disk", idNetIfaces: "network", idConns: "network",
+	idDiskMounts: "disk", idDiskIO: "disk", idNetIfaces: "network", idNetTop: "network", idConns: "network",
 }
 
 func newDetailSampler(id string, rt module.Runtime, view *netView) sampler {
@@ -54,6 +56,8 @@ func newDetailSampler(id string, rt module.Runtime, view *netView) sampler {
 		return &diskIOSampler{rt: rt}
 	case idNetIfaces:
 		return &ifaceSampler{rt: rt, view: view}
+	case idNetTop:
+		return &topConnSampler{rt: rt, view: view}
 	case idConns:
 		return &connSampler{rt: rt, view: view}
 	}
