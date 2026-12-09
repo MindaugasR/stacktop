@@ -473,9 +473,9 @@ func statsData(sites []site, ups []upstream, m metrics, haveMet bool, rps float6
 }
 
 func sitesTable(sites []site) module.TableData {
-	t := module.TableData{Columns: []module.Column{{Title: "HOST"}, {Title: "SERVER"}, {Title: "LISTEN"}, {Title: "HANDLERS"}}}
+	t := module.TableData{Columns: []module.Column{{Title: "HOST"}, {Title: "PATH"}, {Title: "SERVER"}, {Title: "LISTEN"}, {Title: "HANDLERS"}}}
 	for _, s := range sites {
-		t.Rows = append(t.Rows, []module.Cell{{Text: s.Host}, {Text: s.Server}, {Text: s.Listen}, {Text: strings.Join(s.Handlers, ", ")}})
+		t.Rows = append(t.Rows, []module.Cell{{Text: s.Host}, {Text: s.Path}, {Text: s.Server}, {Text: s.Listen}, {Text: strings.Join(s.Handlers, ", ")}})
 	}
 	return t
 }

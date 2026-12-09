@@ -86,7 +86,7 @@ process_open_fds 211
 func TestParseSites(t *testing.T) {
 	cfg := `{"srv0":{"listen":[":443"],"routes":[
 	 {"match":[{"host":["shop.test"]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"encode"},{"handler":"reverse_proxy"}]}]}]},
-	 {"match":[{"host":["a.test","b.test"]}],"handle":[{"handler":"file_server"}]}]},
+	 {"match":[{"host":["a.test","b.test"],"path":["/api/*"]}],"handle":[{"handler":"file_server"}]}]},
 	 "srv1":{"listen":[":80"]}}`
 	s, err := parseSites([]byte(cfg))
 	if err != nil || len(s) != 4 {
@@ -94,6 +94,9 @@ func TestParseSites(t *testing.T) {
 	}
 	if s[0].Host != "shop.test" || strings.Join(s[0].Handlers, ",") != "encode,reverse_proxy" || s[0].Listen != ":443" {
 		t.Errorf("%+v", s[0])
+	}
+	if s[1].Host != "a.test" || s[1].Path != "/api/*" || s[0].Path != "" {
+		t.Errorf("%+v", s[1])
 	}
 	if s[3].Server != "srv1" || s[3].Host != "-" {
 		t.Errorf("%+v", s[3])

@@ -113,11 +113,11 @@ func (g *gen) snapshots(now time.Time) {
 
 	g.emit("caddy.stats", stat("servers", "2", "sites", "4", "upstreams", "3 (1 failing)", "requests/s", fmt.Sprintf("%.1f", g.wave(52, 24, 43, 0.9)),
 		"in flight", "5", "requests", "9120344", "memory", "64.0 MiB", "goroutines", "142", "open fds", "211"))
-	g.emit("caddy.sites", tbl([]string{"HOST", "SERVER", "LISTEN", "HANDLERS"},
-		[]string{"shop.example.com", "srv0", ":443", "encode, headers, reverse_proxy"},
-		[]string{"api.example.com", "srv0", ":443", "reverse_proxy"},
-		[]string{"static.example.com", "srv0", ":443", "encode, file_server"},
-		[]string{"*", "srv1", ":80", "static_response"}))
+	g.emit("caddy.sites", tbl([]string{"HOST", "PATH", "SERVER", "LISTEN", "HANDLERS"},
+		[]string{"shop.example.com", "/api/*", "srv0", ":443", "reverse_proxy"},
+		[]string{"shop.example.com", "", "srv0", ":443", "encode, headers, reverse_proxy"},
+		[]string{"static.example.com", "", "srv0", ":443", "encode, file_server"},
+		[]string{"*", "", "srv1", ":80", "static_response"}))
 	g.emit("caddy.upstreams", sev(tbl([]string{"UPSTREAM", ">IN FLIGHT", ">FAILS"},
 		[]string{"127.0.0.1:8000", "3", "0"}, []string{"127.0.0.1:8001", "2", "0"}, []string{"127.0.0.1:9000", "0", "14"}), 2, func(s string) module.Severity {
 		if s != "0" {

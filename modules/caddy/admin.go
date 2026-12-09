@@ -64,6 +64,7 @@ type site struct {
 	Server   string
 	Listen   string
 	Host     string
+	Path     string
 	Handlers []string
 }
 
@@ -95,13 +96,13 @@ func parseSites(b []byte) ([]site, error) {
 		listen := strings.Join(s.Listen, ",")
 		found := false
 		for _, r := range s.Routes {
-			hosts := matchHosts(r)
+			hosts, paths := matchHosts(r), matchValues(r, "path")
 			hs := handlers(r, nil)
 			if len(hosts) == 0 {
 				hosts = []string{"*"}
 			}
 			for _, h := range hosts {
-				out = append(out, site{Server: n, Listen: listen, Host: h, Handlers: dedupe(hs)})
+				out = append(out, site{Server: n, Listen: listen, Host: h, Path: strings.Join(paths, " "), Handlers: dedupe(hs)})
 				found = true
 			}
 		}
@@ -112,12 +113,15 @@ func parseSites(b []byte) ([]site, error) {
 	return out, nil
 }
 
-func matchHosts(route map[string]any) []string {
+func matchHosts(route map[string]any) []string { return matchValues(route, "host") }
+
+// matchValues lists the values of one matcher kind ("host", "path") of a route.
+func matchValues(route map[string]any, kind string) []string {
 	var out []string
 	ms, _ := route["match"].([]any)
 	for _, m := range ms {
 		mm, _ := m.(map[string]any)
-		hs, _ := mm["host"].([]any)
+		hs, _ := mm[kind].([]any)
 		for _, h := range hs {
 			if s, ok := h.(string); ok {
 				out = append(out, s)
