@@ -28,3 +28,8 @@ func oneLine(s string, n int) string {
 	}
 	return s
 }
+
+// logSQLMax is how much of a statement a log line keeps. Log panels wrap long
+// lines when zoomed, so this is generous; the server itself cuts statements it
+// records in performance_schema at performance_schema_max_sql_text_length (1024).
+const logSQLMax = 2000

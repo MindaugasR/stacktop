@@ -98,7 +98,7 @@ func (e *slowEntry) finish() (module.LogLine, bool) {
 		at = time.Now()
 	}
 	return module.LogLine{Time: at, Level: lvl, Source: who,
-		Text: fmt.Sprintf("%s  rows %s/%s  %s", fmtSecs(e.secs), e.sent, e.examined, oneLine(text, 400))}, true
+		Text: fmt.Sprintf("%s  rows %s/%s  %s", fmtSecs(e.secs), e.sent, e.examined, oneLine(text, logSQLMax))}, true
 }
 
 func parseFloat(s string) float64 {

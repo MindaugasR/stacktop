@@ -394,7 +394,7 @@ func (m *Model) panelFor(id string, w, h int, focused bool) []string {
 		if snap.Type == module.Table {
 			floor = m.stickyCols(id, snap.Table)
 		}
-		content = renderWidget(m.th, snap, w-2, h-2, floor)
+		content = renderWidget(m.th, snap, w-2, h-2, floor, m.zoom) // zoomed logs wrap, so long statements are not cut
 	}
 	return renderPanel(m.th, m.titleOf(id), content, w, h, focused)
 }

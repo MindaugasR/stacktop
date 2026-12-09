@@ -124,12 +124,12 @@ func TestLogs(t *testing.T) {
 		{Time: ts, Level: module.LevelError, Source: "nginx.error", Text: "two"},
 		{Time: ts, Text: "three"},
 	}
-	l := renderLogs(plain, logs, 90, 2) // only the newest two fit
+	l := renderLogs(plain, logs, 90, 2, false) // only the newest two fit
 	checkBox(t, l, 90, 2)
 	if !strings.Contains(l[0], "03:04:05") || !strings.Contains(l[0], "nginx.error") || !strings.Contains(l[0], "two") || !strings.Contains(l[1], "three") {
 		t.Errorf("%q", l)
 	}
-	if l := renderLogs(plain, logs, 40, 3); strings.Contains(l[1], "nginx.error") {
+	if l := renderLogs(plain, logs, 40, 3, false); strings.Contains(l[1], "nginx.error") {
 		t.Error("source column must be hidden when narrow")
 	}
 }
@@ -157,4 +157,58 @@ func TestPanel(t *testing.T) {
 	}
 	long := renderPanel(plain, "a very long title indeed", nil, 12, 3, true)
 	checkBox(t, long, 12, 3)
+}
+
+func TestWrappedLogKeepsTheTimeColumn(t *testing.T) {
+	long := "SELECT a, b, c FROM orders WHERE customer_id = 7 AND created_at > '2026-01-01' ORDER BY created_at DESC LIMIT 100"
+	at := time.Date(2026, 12, 9, 18, 21, 14, 0, time.UTC)
+	logs := []module.LogLine{
+		{Time: at, Level: module.LevelInfo, Text: "short one"},
+		{Time: at, Level: module.LevelWarn, Text: long},
+	}
+	got := renderLogs(plain, logs, 50, 6, true)
+	if len(got) != 6 {
+		t.Fatalf("%d rows", len(got))
+	}
+	text := strings.Join(got, "\n")
+	if !strings.Contains(text, "short one") {
+		t.Error("the older entry fits above")
+	}
+	var rebuilt []string
+	for _, r := range got {
+		if strings.HasPrefix(r, "18:21:14 ") {
+			continue
+		}
+		if !strings.HasPrefix(r, "         ") && strings.TrimSpace(r) != "" {
+			t.Errorf("continuation rows are indented under the text: %q", r)
+		}
+	}
+	for _, r := range got[1:] {
+		rebuilt = append(rebuilt, strings.TrimSpace(strings.TrimPrefix(r, "18:21:14")))
+	}
+	if strings.Join(strings.Fields(strings.Join(rebuilt, " ")), " ") != long {
+		t.Errorf("the whole statement is shown: %q", rebuilt)
+	}
+	// without wrap it is one cut row
+	one := renderLogs(plain, logs, 50, 6, false)
+	if !strings.Contains(one[len(one)-1], "…") && !strings.Contains(strings.Join(one, ""), "…") {
+		t.Error("unwrapped logs are cut")
+	}
+	// an entry taller than the panel shows its start
+	if tall := renderLogs(plain, logs[1:], 50, 2, true); !strings.Contains(tall[0], "SELECT a, b") {
+		t.Errorf("%q", tall)
+	}
+}
+
+func TestWrapText(t *testing.T) {
+	got := wrapText("aaa bbb ccc ddd", 7, 10)
+	if len(got) != 2 || got[0] != "aaa bbb" || got[1] != "ccc ddd" {
+		t.Errorf("%q", got)
+	}
+	if got := wrapText(strings.Repeat("x", 25), 10, 10); len(got) != 3 || got[0] != strings.Repeat("x", 10) {
+		t.Errorf("words longer than the line are cut: %q", got)
+	}
+	if got := wrapText(strings.Repeat("word ", 40), 10, 3); len(got) != 3 || !strings.HasSuffix(got[2], "…") {
+		t.Errorf("capped lines end in an ellipsis: %q", got)
+	}
 }

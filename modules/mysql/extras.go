@@ -243,10 +243,10 @@ func (s *session) histLine(r histRow, at time.Time, redactSQL bool) module.LogLi
 	case secs >= 1:
 		lvl = module.LevelWarn
 	}
-	line := fmt.Sprintf("%7s  rows %d/%d  %s", fmtSecs(secs), r.Sent, r.Examined, oneLine(text, 400))
+	line := fmt.Sprintf("%7s  rows %d/%d  %s", fmtSecs(secs), r.Sent, r.Examined, oneLine(text, logSQLMax))
 	if r.Errno != 0 {
 		lvl = module.LevelError
-		line = fmt.Sprintf("%7s  ERROR %d: %s  %s", fmtSecs(secs), r.Errno, oneLine(r.ErrText, 120), oneLine(text, 300))
+		line = fmt.Sprintf("%7s  ERROR %d: %s  %s", fmtSecs(secs), r.Errno, oneLine(r.ErrText, 120), oneLine(text, logSQLMax))
 	}
 	return module.LogLine{Time: at, Level: lvl, Source: who, Text: s.m.rt.Services.Mask(line)}
 }

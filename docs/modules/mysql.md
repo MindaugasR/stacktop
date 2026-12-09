@@ -101,3 +101,14 @@ Never turn on `general_log` in production for this.
 
 `mysql.queries` shows what is running *now*; long statements are visible there
 while they run and in the history when they finish.
+
+## Long statements
+
+On the dashboard a log row is one line: the time and user stay where they are
+and the SQL is cut with `…`. **Zoom the widget** (focus it with `tab`, press
+`enter`) and every log entry is wrapped over several rows (up to 15), the text
+indented under the time, so the whole statement is readable. This applies to
+every module's log widgets. Limits: lines keep up to 2000 characters of SQL;
+the statement history comes from `performance_schema`, which itself cuts
+statements at `performance_schema_max_sql_text_length` (1024 by default; raise
+it in `my.cnf` and restart if you need more). The slow log file has the full text.

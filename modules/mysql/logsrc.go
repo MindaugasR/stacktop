@@ -142,7 +142,7 @@ func (s *session) slowRowLine(r slowRow) module.LogLine {
 		lvl = module.LevelError
 	}
 	return module.LogLine{Time: parseSQLTime(r.Start), Level: lvl, Source: user,
-		Text: s.m.rt.Services.Mask(fmt.Sprintf("%s  rows %d/%d  %s", fmtSecs(r.QuerySecs), r.Sent, r.Examined, oneLine(text, 400)))}
+		Text: s.m.rt.Services.Mask(fmt.Sprintf("%s  rows %d/%d  %s", fmtSecs(r.QuerySecs), r.Sent, r.Examined, oneLine(text, logSQLMax)))}
 }
 
 func errRowLine(r errRow) module.LogLine {
