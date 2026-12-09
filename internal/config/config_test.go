@@ -138,3 +138,57 @@ func TestEmptyFile(t *testing.T) {
 		t.Errorf("empty file must be fine: %v", err)
 	}
 }
+
+func TestZoomViews(t *testing.T) {
+	c, err := Parse([]byte(`
+zoom:
+  mysql.queries:
+    pages:
+      - name: now
+        rows:
+          - widgets: [mysql.queries]
+      - name: slow
+        rows:
+          - widgets: [mysql.slow, mysql.errors:2]
+  nginx:
+    rows:
+      - widgets: [nginx.requests]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Theme, c.UI.MaxFPS = "dark", 4 // Parse alone leaves the defaults out
+	if err := c.Validate(); err != nil {
+		t.Errorf("valid zoom views: %v", err)
+	}
+	if p := c.Zoom["mysql.queries"].ResolvedPages("mysql.queries"); len(p) != 2 || p[1].Name != "slow" {
+		t.Errorf("%+v", p)
+	}
+	if p := c.Zoom["nginx"].ResolvedPages("nginx"); len(p) != 1 || p[0].Name != "nginx" || len(p[0].Rows) != 1 {
+		t.Errorf("a bare rows list is one page named after the key: %+v", p)
+	}
+}
+
+func TestZoomValidationAndMerge(t *testing.T) {
+	d := Defaults()
+	d.Zoom = map[string]ZoomView{
+		"a.b": {},
+		"c.d": {Rows: []Row{{Widgets: []string{"x.y"}}}, Pages: []Page{{Name: "p", Rows: []Row{{Widgets: []string{"x.y"}}}}}},
+		"e.f": {Rows: []Row{{Widgets: []string{"nodot"}}}},
+	}
+	err := d.Validate()
+	if err == nil {
+		t.Fatal("expected errors")
+	}
+	for _, want := range []string{"zoom[a.b]: no rows or pages", "zoom[c.d]: give either rows or pages", "zoom[e.f].rows[0]"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in:\n%v", want, err)
+		}
+	}
+	base := Config{Zoom: map[string]ZoomView{"a.b": {Rows: []Row{{Widgets: []string{"a.b"}}}}, "k.l": {Rows: []Row{{Widgets: []string{"k.l"}}}}}}
+	over := Config{Zoom: map[string]ZoomView{"a.b": {Rows: []Row{{Widgets: []string{"z.z"}}}}}}
+	m := Merge(base, over)
+	if len(m.Zoom) != 2 || m.Zoom["a.b"].Rows[0].Widgets[0] != "z.z" || m.Zoom["k.l"].Rows == nil {
+		t.Errorf("zoom views merge key by key: %+v", m.Zoom)
+	}
+}

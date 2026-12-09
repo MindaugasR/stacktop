@@ -23,6 +23,7 @@ type Config struct {
 	UI      UI                        `yaml:"ui"`
 	TV      TV                        `yaml:"tv"`
 	Pages   []Page                    `yaml:"pages"`
+	Zoom    map[string]ZoomView       `yaml:"zoom"`
 	Modules map[string]map[string]any `yaml:"modules"`
 
 	// PagesFromUser is true when Pages came from a user file instead of the
@@ -44,6 +45,26 @@ type TV struct {
 type Page struct {
 	Name string `yaml:"name"`
 	Rows []Row  `yaml:"rows"`
+}
+
+// ZoomView is the screen `enter` opens for a widget (the key is a widget id, or
+// a module name for all of that module's widgets). Either Rows (one screen) or
+// Pages (several, switched with 1-9), written like top-level pages.
+type ZoomView struct {
+	Rows  []Row  `yaml:"rows"`
+	Pages []Page `yaml:"pages"`
+}
+
+// ResolvedPages returns the pages of the view; a bare rows list becomes one
+// page named after the key.
+func (z ZoomView) ResolvedPages(key string) []Page {
+	if len(z.Pages) > 0 {
+		return z.Pages
+	}
+	if len(z.Rows) > 0 {
+		return []Page{{Name: key, Rows: z.Rows}}
+	}
+	return nil
 }
 
 // Row is a horizontal band of widgets, each as "id" or "id:weight".
@@ -95,6 +116,15 @@ func Merge(base, over Config) Config {
 		out.Pages = over.Pages
 		out.PagesFromUser = over.PagesFromUser
 	}
+	if len(over.Zoom) > 0 {
+		out.Zoom = map[string]ZoomView{}
+		for k, v := range base.Zoom {
+			out.Zoom[k] = v
+		}
+		for k, v := range over.Zoom {
+			out.Zoom[k] = v
+		}
+	}
 	if len(over.Modules) > 0 {
 		out.Modules = map[string]map[string]any{}
 		for name, sec := range base.Modules {
@@ -144,22 +174,50 @@ func (c Config) Validate() error {
 	if c.TV.Rotate < 0 {
 		errs = append(errs, errors.New("tv.rotate must not be negative"))
 	}
-	for i, p := range c.Pages {
-		if len(p.Rows) == 0 {
-			errs = append(errs, fmt.Errorf("pages[%d] (%s): no rows", i, p.Name))
+	errs = append(errs, validatePages("pages", c.Pages)...)
+	for key, z := range c.Zoom {
+		where := fmt.Sprintf("zoom[%s]", key)
+		if !strings.Contains(key, ".") && (key == "" || strings.ContainsAny(key, " \t")) {
+			errs = append(errs, fmt.Errorf("%s: the key is a widget id (module.widget) or a module name", where))
 		}
-		for j, r := range p.Rows {
-			if len(r.Widgets) == 0 {
-				errs = append(errs, fmt.Errorf("pages[%d].rows[%d]: no widgets", i, j))
-			}
-			for _, w := range r.Widgets {
-				if _, _, err := ParseWidgetRef(w); err != nil {
-					errs = append(errs, fmt.Errorf("pages[%d].rows[%d]: %w", i, j, err))
-				}
-			}
+		switch {
+		case len(z.Rows) > 0 && len(z.Pages) > 0:
+			errs = append(errs, fmt.Errorf("%s: give either rows or pages, not both", where))
+		case len(z.Rows) == 0 && len(z.Pages) == 0:
+			errs = append(errs, fmt.Errorf("%s: no rows or pages", where))
+		}
+		errs = append(errs, validatePages(where+".pages", z.Pages)...)
+		for j, r := range z.Rows {
+			errs = append(errs, validateRow(fmt.Sprintf("%s.rows[%d]", where, j), r)...)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func validatePages(prefix string, pages []Page) []error {
+	var errs []error
+	for i, p := range pages {
+		if len(p.Rows) == 0 {
+			errs = append(errs, fmt.Errorf("%s[%d] (%s): no rows", prefix, i, p.Name))
+		}
+		for j, r := range p.Rows {
+			errs = append(errs, validateRow(fmt.Sprintf("%s[%d].rows[%d]", prefix, i, j), r)...)
+		}
+	}
+	return errs
+}
+
+func validateRow(where string, r Row) []error {
+	var errs []error
+	if len(r.Widgets) == 0 {
+		errs = append(errs, fmt.Errorf("%s: no widgets", where))
+	}
+	for _, w := range r.Widgets {
+		if _, _, err := ParseWidgetRef(w); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", where, err))
+		}
+	}
+	return errs
 }
 
 // ParseWidgetRef splits "nginx.requests:2" into the id and its relative width
