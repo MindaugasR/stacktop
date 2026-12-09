@@ -59,6 +59,21 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `docker.containers` | table | Containers with CPU and memory | prod, dev |
 | `docker.logs` | logstream | Live output of the chosen container |  |
 
+## kafka
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `kafka.stats` | stat | Cluster id, brokers, topics, partitions, under-replicated partitions, groups and total lag | default, prod, dev, tv |
+| `kafka.brokers` | table | Brokers: address, rack, controller, partitions led and held | dev, prod |
+| `kafka.topics` | table | Topics: partitions, replication, messages kept, messages in per second, under-replicated | default, prod, dev, tv |
+| `kafka.partitions` | table | Partitions of one topic: leader, replicas, in-sync replicas, offsets; pick the topic with [ ] (zoom) |  |
+| `kafka.problems` | table | Partitions without a leader or with fewer in-sync replicas than replicas | prod |
+| `kafka.groups` | table | Consumer groups: state, members, topics and total lag | default, prod, dev, tv |
+| `kafka.lag` | table | The partitions with the biggest consumer lag | dev |
+| `kafka.in` | sparkline | Messages produced per second (all topics) | default, prod, dev, tv |
+| `kafka.out` | sparkline | Offsets committed per second by all groups (an estimate of the consume rate) |  |
+| `kafka.lagtotal` | sparkline | Messages waiting for consumer groups, over time | default, prod, dev, tv |
+
 ## logs
 
 | Widget | Type | Shows | In presets |
