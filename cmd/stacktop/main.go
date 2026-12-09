@@ -15,9 +15,9 @@ import (
 	"github.com/stacktop/stacktop/internal/services"
 	"github.com/stacktop/stacktop/internal/ui"
 	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/stacktop/stacktop/presets"
 
 	_ "github.com/stacktop/stacktop/modules/all"
-	"github.com/stacktop/stacktop/presets"
 )
 
 // version is set at build time: -ldflags "-X main.version=v0.1.0".
