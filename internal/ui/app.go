@@ -54,8 +54,10 @@ type Options struct {
 	Modules  []string // module names in header order
 	Header   func() HeaderInfo
 	Now      func() time.Time
-	Warnings []string // layout problems, shown in help
-	Actions  Actions  // what `:` commands may change
+	Warnings []string      // layout problems, shown in help
+	Actions  Actions       // what `:` commands may change
+	TV       bool          // wall-screen mode: no footer, no focus mark, pages rotate
+	Rotate   time.Duration // time per page in TV mode
 }
 
 type tickMsg time.Time
@@ -81,6 +83,7 @@ type Model struct {
 	key     string        // what opened them (a zoom key); "" at the top level
 	parents []viewState   // the screens we came from, nearest last
 	paused  bool
+	pageAt  time.Time // when the current page came up (TV rotation)
 	help    bool
 	frozen  *frozenSource
 	sticky  sticky
@@ -211,7 +214,10 @@ func New(o Options) *Model {
 	if o.MaxFPS <= 0 {
 		o.MaxFPS = 4
 	}
-	m := &Model{o: o, th: NewTheme(o.Theme), apply: newApplier(o.Visible)}
+	if o.TV && o.Rotate <= 0 {
+		o.Rotate = 20 * time.Second
+	}
+	m := &Model{o: o, th: NewTheme(o.Theme), apply: newApplier(o.Visible), pageAt: o.Now()}
 	if o.Header != nil {
 		m.hdr, m.hdrAt = o.Header(), o.Now()
 	}
@@ -406,6 +412,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		// Redraw only when something changed; this is the fps throttle.
 		dirty := m.refreshHeader()
+		if m.rotate() {
+			dirty = true
+		}
 		if m.msg != "" {
 			if _, live := m.currentNotice(); !live {
 				m.msg, dirty = "", true
@@ -424,6 +433,31 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// rotate moves a TV-mode dashboard to its next page when the time is up. It
+// stays put while paused, zoomed, in a sub-view or typing, and a key press
+// restarts the clock so a page someone is looking at is not taken away.
+func (m *Model) rotate() bool {
+	if !m.o.TV || m.paused || m.zoom || m.sub != nil || m.prompt != nil || m.help || m.info != nil {
+		return false
+	}
+	n := len(m.o.Layout.Pages)
+	if n < 2 || m.o.Now().Sub(m.pageAt) < m.o.Rotate {
+		return false
+	}
+	m.gotoPage((m.page + 1) % n)
+	return true
+}
+
+func (m *Model) gotoPage(idx int) {
+	m.page, m.focus, m.zoom, m.zfocus = idx, 0, false, 0
+	m.pageAt = m.o.Now()
+	m.sticky.reset()
+	if m.paused {
+		m.freeze()
+	}
+	m.requestVisible()
+}
+
 func (m *Model) refreshHeader() bool {
 	if m.o.Header == nil {
 		return false
@@ -439,6 +473,7 @@ func (m *Model) refreshHeader() bool {
 }
 
 func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	m.pageAt = m.o.Now()
 	if m.prompt != nil {
 		return m.onPromptKey(k)
 	}
@@ -527,12 +562,7 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		if len(s) == 1 && s[0] >= '1' && s[0] <= '9' {
 			if idx := int(s[0] - '1'); idx < len(m.pages()) && idx != m.page {
-				m.page, m.focus, m.zoom, m.zfocus = idx, 0, false, 0
-				m.sticky.reset()
-				if m.paused {
-					m.freeze()
-				}
-				m.requestVisible()
+				m.gotoPage(idx)
 			}
 		}
 	}
@@ -610,6 +640,9 @@ func (m *Model) render() string {
 		return ""
 	}
 	bodyH := max(m.h-2, 1)
+	if m.o.TV && m.prompt == nil {
+		bodyH = max(m.h-1, 1) // no footer
+	}
 	var body []string
 	switch {
 	case m.info != nil:
@@ -624,7 +657,9 @@ func (m *Model) render() string {
 		body = m.renderPage(m.w, bodyH)
 	}
 	lines := append([]string{m.renderHeader()}, body...)
-	lines = append(lines, m.renderFooter())
+	if m.prompt != nil || !m.o.TV {
+		lines = append(lines, m.renderFooter())
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -652,7 +687,7 @@ func (m *Model) panelFor(id string, w, h int, focused bool) []string {
 		content = renderWidget(m.th, snap, w-2, h-2, floor, m.zoom) // zoomed logs wrap, so long statements are not cut
 	}
 	title := m.titleOf(id)
-	if m.hasMore(id) && (!m.zoom || len(m.zoomPanels()) == 0 || m.zoomPanels()[0] != id) {
+	if !m.o.TV && m.hasMore(id) && (!m.zoom || len(m.zoomPanels()) == 0 || m.zoomPanels()[0] != id) {
 		title += " »" // enter opens more than this widget
 	}
 	if f.raw != "" {
@@ -666,7 +701,7 @@ func (m *Model) renderPage(w, h int) []string {
 	cells, _ := computeGrid(m.pages()[m.page], m.typeOf, w, h)
 	segs := make([][]string, h) // per screen row: the pieces of side-by-side panels, left to right
 	for _, c := range cells {
-		focused := m.focus < len(ids) && ids[m.focus] == c.ID
+		focused := !m.o.TV && m.focus < len(ids) && ids[m.focus] == c.ID
 		for i, line := range m.panelFor(c.ID, c.W, c.H, focused) {
 			if c.Y+i < h {
 				segs[c.Y+i] = append(segs[c.Y+i], line)

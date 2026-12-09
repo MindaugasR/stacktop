@@ -27,6 +27,7 @@ func UserPath() string {
 
 // Overrides are values from CLI flags (the highest layer). Zero means unset.
 type Overrides struct {
+	TV     bool // --tv
 	Preset string
 }
 
@@ -83,7 +84,7 @@ func Load(o LoadOptions) (*Loaded, error) {
 		sources = append(sources, Source{l.path})
 	}
 
-	flags := Config{Preset: o.Flags.Preset}
+	flags := Config{Preset: o.Flags.Preset, TV: TV{Enabled: o.Flags.TV}}
 	presetName := Defaults().Preset
 	for _, c := range append(append([]Config{}, files...), flags) {
 		if c.Preset != "" {

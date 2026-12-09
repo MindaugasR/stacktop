@@ -39,7 +39,8 @@ ui:
   max_fps: 4        # redraw rate limit, 1..30 (default: 4)
 
 tv:
-  rotate: 20s       # reserved for TV mode page rotation; accepted, not used yet
+  enabled: false    # same as --tv: wall-screen mode, see below
+  rotate: 20s       # time per page in TV mode, 2s or more (default 20s)
 
 pages: []           # your dashboard, see below; empty = the preset's
 zoom: {}            # screens behind enter, see zoom-views.md
@@ -141,6 +142,29 @@ key and value. `enter` keeps the filter (the panel title shows `/text`), `esc` r
 Logs are searched through everything stacktop still keeps (the last 500 lines), not just what fits
 on screen.
 
+## TV mode
+
+For a screen nobody touches: `stacktop --tv` (or `tv.enabled: true`).
+
+- pages rotate by themselves every `tv.rotate` (default 20 s); a key press, `p` (pause), a zoom or the command line holds the current page, and the clock restarts after the last key
+- no footer, no focus mark and no `»` markers: only the dashboard and the header with the host, the module dots and the clock
+- the `tv` theme (higher contrast) unless your config chooses a theme
+- keys and `:` commands still work, so you can still take over
+
+```yaml
+tv:
+  enabled: true
+  rotate: 30s
+pages:
+  - name: status
+    rows:
+      - widgets: [system.cpu, system.memory]
+      - widgets: [nginx.status, nginx.traffic:2]
+  - name: errors
+    rows:
+      - widgets: [nginx.errors, phpfpm.errors, mysql.errors]
+```
+
 ## Keys and commands
 
 | Key | Action |
@@ -178,4 +202,5 @@ stacktop [command] [--option value]
 
   --config <file>    config file (highest-precedence file)
   --preset <name>    layout preset
+  --tv               wall-screen mode: pages rotate, no footer, high contrast
 ```

@@ -1,11 +1,20 @@
-# For a wall screen: few, big widgets, high contrast. Keyboard still works.
-theme: tv
-ui:
-  max_fps: 2
+# For a wall screen:  stacktop --config examples/tv.yaml
+# Pages rotate by themselves, there is no footer and the colours are high contrast.
+# Keys still work; a key press holds the current page for one rotation.
+tv:
+  enabled: true     # same as --tv
+  rotate: 20s       # time per page
 
 pages:
-  - name: status
+  - name: health
     rows:
-      - widgets: [system.cpu, system.memory]
+      - widgets: [system.cpu, system.memory, system.disk]
+      - widgets: [system.network]
+  - name: web
+    rows:
       - widgets: [nginx.status, nginx.traffic:2]
-      - widgets: [nginx.errors]
+      - widgets: [nginx.requests]
+  - name: problems
+    rows:
+      - widgets: [nginx.errors, phpfpm.errors]
+      - widgets: [mysql.slow, systemd.services]

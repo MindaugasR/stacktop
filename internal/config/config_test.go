@@ -192,3 +192,26 @@ func TestZoomValidationAndMerge(t *testing.T) {
 		t.Errorf("zoom views merge key by key: %+v", m.Zoom)
 	}
 }
+
+func TestTVConfig(t *testing.T) {
+	c, err := Parse([]byte("tv:\n  enabled: true\n  rotate: 30s\n"))
+	if err != nil || !c.TV.Enabled || c.TV.Rotate != 30*time.Second {
+		t.Fatalf("%+v %v", c.TV, err)
+	}
+	out := Merge(Defaults(), c)
+	if !out.TV.Enabled {
+		t.Error("merge keeps enabled")
+	}
+	if err := out.Validate(); err != nil {
+		t.Error(err)
+	}
+	bad := out
+	bad.TV.Rotate = time.Second
+	if bad.Validate() == nil {
+		t.Error("1s is too fast to read")
+	}
+	l, err := Load(LoadOptions{Flags: Overrides{TV: true}})
+	if err != nil || !l.Config.TV.Enabled {
+		t.Errorf("--tv: %+v %v", l, err)
+	}
+}

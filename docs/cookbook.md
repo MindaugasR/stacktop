@@ -136,7 +136,10 @@ modules:
 
 ## Put it on a wall screen
 
-    stacktop --config examples/tv.yaml
+    stacktop --tv
+
+Pages rotate every 20 s, no footer, high contrast. Your own pages and the rotation time are in
+[`examples/tv.yaml`](../examples/tv.yaml); details under [TV mode](configuration.md#tv-mode).
 
 ## Use a light terminal
 

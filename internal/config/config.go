@@ -38,7 +38,8 @@ type UI struct {
 
 // TV holds TV-mode settings.
 type TV struct {
-	Rotate time.Duration `yaml:"rotate"`
+	Enabled bool          `yaml:"enabled"` // same as --tv
+	Rotate  time.Duration `yaml:"rotate"`  // time per page; 0 means DefaultTVRotate
 }
 
 // Page is a named screen of rows.
@@ -77,6 +78,9 @@ const (
 	DefaultPreset = "default"
 	DefaultTheme  = "dark"
 	DefaultMaxFPS = 4
+
+	// DefaultTVRotate is how long TV mode stays on a page.
+	DefaultTVRotate = 20 * time.Second
 )
 
 // Defaults returns the built-in defaults.
@@ -108,6 +112,9 @@ func Merge(base, over Config) Config {
 	}
 	if over.UI.MaxFPS != 0 {
 		out.UI.MaxFPS = over.UI.MaxFPS
+	}
+	if over.TV.Enabled {
+		out.TV.Enabled = true
 	}
 	if over.TV.Rotate != 0 {
 		out.TV.Rotate = over.TV.Rotate
@@ -171,8 +178,8 @@ func (c Config) Validate() error {
 	if c.UI.MaxFPS < 1 || c.UI.MaxFPS > 30 {
 		errs = append(errs, fmt.Errorf("ui.max_fps %d: want 1..30", c.UI.MaxFPS))
 	}
-	if c.TV.Rotate < 0 {
-		errs = append(errs, errors.New("tv.rotate must not be negative"))
+	if c.TV.Rotate != 0 && c.TV.Rotate < 2*time.Second {
+		errs = append(errs, errors.New("tv.rotate: want 2s or more (0 = default 20s)"))
 	}
 	errs = append(errs, validatePages("pages", c.Pages)...)
 	for key, z := range c.Zoom {
