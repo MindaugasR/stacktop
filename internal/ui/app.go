@@ -1019,7 +1019,7 @@ func (m *Model) renderHelp(w, h int) []string {
 		m.th.Accent.Render("Keys"),
 		"  tab / shift+tab   focus next / previous panel (inside a zoom: its panels)",
 		"  enter / esc       open the focused panel / back one level; » in a title = there is more behind it",
-		"  :                 command line: :<module>, :modules, :preset, :theme, :interval (:help lists them)",
+		"  :                 command line: :<module>, :logs, :modules, :preset, :theme, :interval (:help lists them)",
 		"  /                 filter the focused panel (text, or re:regex); enter keeps it, esc clears it",
 		"  p                 pause / resume updates",
 		"  1-9               switch page",
