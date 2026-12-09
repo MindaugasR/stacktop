@@ -16,6 +16,8 @@ A running `php-fpm*` process and pool configs under `/etc/php/*/fpm/pool.d/*.con
 | `phpfpm.pool` | stat | Pool state, requests/s, workers, listen queue, slow count | prod, dev |
 | `phpfpm.workers` | table | Requests: every worker with its current or last request | prod, dev, zoom |
 | `phpfpm.slow` | logstream | Slow log records (script + top frames) | prod, dev |
+| `phpfpm.access` | logstream | Pool `access.log`, coloured by HTTP status; own status polls hidden | zoom |
+| `phpfpm.errors` | logstream | php-fpm and PHP errors (`error_log`) | prod, dev, zoom |
 
 Zoom control: `[` `]` select the pool.
 
@@ -27,6 +29,8 @@ modules:
     listen: /run/php/php8.1-fpm.sock   # or host:port
     status_path: /status
     slowlog: /var/log/php8.1-fpm.slow.log
+    access_log: /var/log/php8.1-fpm.access.log
+    error_log: /var/log/php8.1-fpm.log
     max_children: 20
     pool: www
     interval: 2s
@@ -37,3 +41,11 @@ modules:
 The socket is usually owned by `www-data`; add your user to that group or set
 `listen.acl_users`. Reading the slow log needs read access to the file.
 Severity: warn on high saturation, listen queue, max_children reached, new slow requests.
+
+## Logs
+
+- **access log** needs `access.log = /var/log/php-fpm-$pool.access.log` in the pool
+  file (absolute path). Add `%{mili}d` to `access.format` to see request time.
+- **error log**: the pool's `php_admin_value[error_log]`, otherwise `error_log`
+  from `php-fpm.conf`. If php-fpm logs to syslog there is no file to follow;
+  set `error_log` under `modules.phpfpm` instead.

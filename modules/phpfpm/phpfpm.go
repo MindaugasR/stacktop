@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -25,6 +26,8 @@ const (
 	idPool    = "phpfpm.pool"
 	idWorkers = "phpfpm.workers"
 	idSlow    = "phpfpm.slow"
+	idAccess  = "phpfpm.access"
+	idErrors  = "phpfpm.errors"
 	ctlPool   = "pool"
 
 	defaultInterval = 2 * time.Second
@@ -63,10 +66,12 @@ func (*Module) Widgets() []module.WidgetSpec {
 	def := []string{"prod", "dev"}
 	return []module.WidgetSpec{
 		{ID: idPool, Title: "php-fpm", Type: module.Stat, Description: "Pool state: workers, listen queue, slow requests",
-			DefaultIn: def, Detail: []string{idWorkers, idSlow},
+			DefaultIn: def, Detail: []string{idWorkers, idSlow, idAccess, idErrors},
 			Controls: []module.ControlSpec{{ID: ctlPool, Label: "pool", Kind: module.Select, Key: "[ ]", Description: "Which pool to show"}}},
 		{ID: idWorkers, Title: "requests", Type: module.Table, Description: "Every worker with its current or last request, running ones first", DefaultIn: def},
 		{ID: idSlow, Title: "slow requests", Type: module.LogStream, Description: "The pool's slow log", DefaultIn: def},
+		{ID: idAccess, Title: "access log", Type: module.LogStream, Description: "The pool's access.log, coloured by HTTP status"},
+		{ID: idErrors, Title: "error log", Type: module.LogStream, Description: "php-fpm and PHP errors", DefaultIn: def},
 	}
 }
 
@@ -98,6 +103,9 @@ func (*Module) Detect(_ context.Context, env module.DetectEnv) module.Detection 
 				continue
 			}
 			for _, p := range parsePools(f, b) {
+				if p.ErrorLog == "" {
+					p.ErrorLog = globalErrorLog(env, f)
+				}
 				switch {
 				case p.Listen == "":
 				case p.StatusPath == "":
@@ -136,7 +144,7 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 	}
 	if l := rt.Config.String("listen", ""); l != "" { // the user says where the pool is
 		pools = []pool{{Name: "custom", Label: "custom", Listen: l, StatusPath: rt.Config.String("status_path", "/status"),
-			SlowLog: rt.Config.String("slowlog", ""), MaxChildren: rt.Config.Int("max_children", 0)}}
+			SlowLog: rt.Config.String("slowlog", ""), AccessLog: rt.Config.String("access_log", ""), ErrorLog: rt.Config.String("error_log", ""), MaxChildren: rt.Config.Int("max_children", 0)}}
 	}
 	m.rt, m.pools = rt, pools
 	m.sel = rt.Config.String("pool", "")
@@ -209,6 +217,8 @@ func (m *Module) run(ctx context.Context, every time.Duration) {
 		p := m.current()
 		m.rt.Emit.Control(idPool, ctlPool, module.ControlState{Options: m.labels(), Value: p.Label})
 		st.followSlow(ctx, p)
+		st.followPlain(ctx, idAccess, p.AccessLog, p.Name, "this pool has no access.log; set `access.log = /var/log/php-fpm-$pool.access.log` in its pool file", parseAccess, statusPoll(p.StatusPath))
+		st.followPlain(ctx, idErrors, p.ErrorLog, p.Name, "no error log file found (php-fpm may log to syslog); set `error_log` under modules.phpfpm", parseError, nil)
 		err := st.poll(ctx, p)
 		switch {
 		case err != nil && ctx.Err() == nil && !failing:
@@ -226,6 +236,8 @@ func (m *Module) run(ctx context.Context, every time.Duration) {
 		select {
 		case <-ctx.Done():
 			st.stopSlow()
+			st.stopPlain(idAccess)
+			st.stopPlain(idErrors)
 			return
 		case <-t.C:
 			do()
@@ -291,6 +303,7 @@ type state struct {
 	prevAt   time.Time
 	prevSlow uint64
 	slow     *slowFollower
+	tails    map[string]*plainFollower
 }
 
 func (s *state) poll(ctx context.Context, p pool) error {
@@ -439,4 +452,16 @@ func withoutStatusPolls(ps []proc, statusPath string) []proc {
 		out = append(out, w)
 	}
 	return out
+}
+
+// globalErrorLog reads error_log from the php-fpm.conf that sits above a pool.d
+// directory (/etc/php/8.1/fpm/php-fpm.conf, or /etc/php-fpm.conf).
+func globalErrorLog(env module.DetectEnv, poolFile string) string {
+	dir := path.Dir(path.Dir(poolFile))
+	for _, f := range []string{dir + "/php-fpm.conf", "/etc/php-fpm.conf"} {
+		if b, err := env.ReadFile(f); err == nil {
+			return parseGlobalErrorLog(b)
+		}
+	}
+	return ""
 }
