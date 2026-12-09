@@ -4,6 +4,8 @@ Every widget id you can put in `pages` or `zoom`. Types: **table**, **logstream*
 lines), **sparkline** (a graph over time), **gauge** (a bar), **stat** (key/value pairs).
 *In presets* lists where it is shown by default; an empty cell means you add it yourself.
 
+This file is generated: `go run ./internal/docshots widgets`.
+
 ## docker
 
 | Widget | Type | Shows | In presets |
