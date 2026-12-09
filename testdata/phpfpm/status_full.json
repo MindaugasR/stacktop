@@ -1,0 +1,6 @@
+{"pool":"www","process manager":"dynamic","start time":1765274400,"start since":93720,"accepted conn":15421,"listen queue":2,"max listen queue":9,"listen queue len":128,"idle processes":3,"active processes":2,"total processes":5,"max active processes":5,"max children reached":1,"slow requests":4,
+ "processes":[
+  {"pid":4242,"state":"Running","start time":1765274400,"start since":93720,"requests":812,"request duration":2400000,"request method":"GET","request uri":"/report?id=7","content length":0,"user":"-","script":"/var/www/app/public/index.php","last request cpu":88.5,"last request memory":4194304},
+  {"pid":4243,"state":"Idle","start time":1765274400,"start since":93720,"requests":790,"request duration":1200,"request method":"GET","request uri":"/","content length":0,"user":"-","script":"/var/www/app/public/index.php","last request cpu":0.0,"last request memory":2097152},
+  {"pid":4244,"state":"Idle","start time":1765274500,"start since":93620,"requests":10,"request duration":900,"request method":"POST","request uri":"/api/login","content length":120,"user":"-","script":"/var/www/app/public/api.php","last request cpu":10.0,"last request memory":0}
+ ]}

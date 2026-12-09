@@ -1,0 +1,10 @@
+[09-Dec-2026 10:11:12]  [pool www] pid 4242
+script_filename = /var/www/app/public/index.php
+[0x00007f1c2a8142a0] sleep() /var/www/app/src/Report.php:88
+[0x00007f1c2a814200] build() /var/www/app/src/Report.php:51
+[0x00007f1c2a814100] handle() /var/www/app/public/index.php:12
+
+[09-Dec-2026 10:11:40]  [pool www] pid 4243
+script_filename = /var/www/app/public/api.php
+[0x00007f1c2a8142a0] curl_exec() /var/www/app/src/Http.php:33
+
