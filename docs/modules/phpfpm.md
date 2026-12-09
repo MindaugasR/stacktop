@@ -14,7 +14,7 @@ A running `php-fpm*` process and pool configs under `/etc/php/*/fpm/pool.d/*.con
 | ID | Type | Description | Presets |
 |----|------|-------------|---------|
 | `phpfpm.pool` | stat | Pool state, requests/s, workers, listen queue, slow count | prod, dev |
-| `phpfpm.workers` | table | Per-worker state (zoom detail) | zoom |
+| `phpfpm.workers` | table | Requests: every worker with its current or last request | prod, dev, zoom |
 | `phpfpm.slow` | logstream | Slow log records (script + top frames) | prod, dev |
 
 Zoom control: `[` `]` select the pool.

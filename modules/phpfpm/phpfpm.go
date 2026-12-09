@@ -65,7 +65,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 		{ID: idPool, Title: "php-fpm", Type: module.Stat, Description: "Pool state: workers, listen queue, slow requests",
 			DefaultIn: def, Detail: []string{idWorkers, idSlow},
 			Controls: []module.ControlSpec{{ID: ctlPool, Label: "pool", Kind: module.Select, Key: "[ ]", Description: "Which pool to show"}}},
-		{ID: idWorkers, Title: "workers", Type: module.Table, Description: "Every worker with its current or last request"},
+		{ID: idWorkers, Title: "requests", Type: module.Table, Description: "Every worker with its current or last request, running ones first", DefaultIn: def},
 		{ID: idSlow, Title: "slow requests", Type: module.LogStream, Description: "The pool's slow log", DefaultIn: def},
 	}
 }
@@ -333,7 +333,7 @@ func (s *state) poll(ctx context.Context, p pool) error {
 
 	s.m.rt.Emit.Emit(idPool, module.StatData{Items: poolItems(st, p, rate, slowUp)})
 	if full {
-		s.m.rt.Emit.Emit(idWorkers, workerTable(st.Processes))
+		s.m.rt.Emit.Emit(idWorkers, workerTable(withoutStatusPolls(st.Processes, p.StatusPath)))
 	}
 	return nil
 }
@@ -426,4 +426,17 @@ func cmpOr(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// withoutStatusPolls drops workers whose current request is our own status
+// poll; showing it would put stacktop itself at the top of every table.
+func withoutStatusPolls(ps []proc, statusPath string) []proc {
+	out := make([]proc, 0, len(ps))
+	for _, w := range ps {
+		if w.State == "Running" && statusPath != "" && strings.HasPrefix(w.URI, statusPath) {
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
 }
