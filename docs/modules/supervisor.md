@@ -42,6 +42,7 @@ modules:
     username: ""              # only if the HTTP server needs it
     password: ""              # empty: read from supervisord.conf, or use password_file
     password_file: ""
+    config: auto              # supervisord.conf to read the password from (detected)
     interval: 2s
     supervisord_log: auto     # /var/log/supervisor/supervisord.log
     log_programs: []          # follow only these programs (names or group:name)
