@@ -342,3 +342,15 @@ func TestEmptyLayoutMessage(t *testing.T) {
 	f.press("tab") // must not panic on an empty layout
 	f.press("enter")
 }
+
+func TestTitles(t *testing.T) {
+	f := newFixture(t)
+	for id, want := range map[string]string{"system.cpu": "cpu", "nginx.requests": "requests (nginx)", "logs.stream": "stream (logs)"} {
+		if got := f.m.titleOf(id); got != want {
+			t.Errorf("%s: %q want %q", id, got, want)
+		}
+	}
+	if f.m.titleOf("nope.x") != "nope.x" {
+		t.Error("unknown widget falls back to its id")
+	}
+}

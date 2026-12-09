@@ -202,7 +202,7 @@ func (m *Model) titleOf(id string) string {
 	if !ok {
 		return id
 	}
-	if info.Module == "system" {
+	if info.Module == "system" || info.Title == info.Module {
 		return info.Title
 	}
 	return fmt.Sprintf("%s (%s)", info.Title, info.Module)
