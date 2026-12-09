@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // OSEnv is the real module.DetectEnv. Root lets tests (and chroot-style

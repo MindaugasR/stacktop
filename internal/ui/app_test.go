@@ -14,9 +14,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/stacktop/stacktop/internal/core"
-	"github.com/stacktop/stacktop/internal/layout"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/internal/core"
+	"github.com/MindaugasR/stacktop/internal/layout"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")

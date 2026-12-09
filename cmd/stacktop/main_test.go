@@ -2,9 +2,9 @@ package main
 
 import (
 	"bytes"
-	"github.com/stacktop/stacktop/internal/config"
-	"github.com/stacktop/stacktop/internal/layout"
-	"github.com/stacktop/stacktop/presets"
+	"github.com/MindaugasR/stacktop/internal/config"
+	"github.com/MindaugasR/stacktop/internal/layout"
+	"github.com/MindaugasR/stacktop/presets"
 	"slices"
 	"sort"
 	"strings"

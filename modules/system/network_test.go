@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stacktop/stacktop/internal/services"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // logTexts returns the text of every connection log line emitted so far, with

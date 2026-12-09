@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 func statMap(d module.WidgetData) map[string]module.KV {

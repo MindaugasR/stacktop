@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 const (

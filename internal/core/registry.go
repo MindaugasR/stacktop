@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // WidgetInfo is a widget spec together with its owning module.

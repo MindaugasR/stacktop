@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // DefaultDetectTimeout is the total time budget for all detectors (SPEC §4).

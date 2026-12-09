@@ -11,10 +11,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/stacktop/stacktop/internal/config"
-	"github.com/stacktop/stacktop/internal/core"
-	"github.com/stacktop/stacktop/internal/layout"
-	"github.com/stacktop/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/internal/config"
+	"github.com/MindaugasR/stacktop/internal/core"
+	"github.com/MindaugasR/stacktop/internal/layout"
+	"github.com/MindaugasR/stacktop/internal/services"
 )
 
 // doctor prints what stacktop sees on this machine: the configuration it would

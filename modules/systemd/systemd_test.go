@@ -12,8 +12,8 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
-	"github.com/stacktop/stacktop/internal/services"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 type recorder struct {

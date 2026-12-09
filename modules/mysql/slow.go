@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 const slowIdle = 500 * time.Millisecond

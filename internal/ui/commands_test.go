@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stacktop/stacktop/internal/layout"
+	"github.com/MindaugasR/stacktop/internal/layout"
 )
 
 func (f *fixture) command(line string) tea.Cmd {

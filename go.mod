@@ -1,4 +1,4 @@
-module github.com/stacktop/stacktop
+module github.com/MindaugasR/stacktop
 
 go 1.27.5
 

@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/stacktop/stacktop/modules/logs"
-	"github.com/stacktop/stacktop/pkg/module"
+	"github.com/MindaugasR/stacktop/modules/logs"
+	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
 // follower streams the log of one container into docker.logs.

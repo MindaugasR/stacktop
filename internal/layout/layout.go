@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/stacktop/stacktop/internal/config"
-	"github.com/stacktop/stacktop/internal/core"
+	"github.com/MindaugasR/stacktop/internal/config"
+	"github.com/MindaugasR/stacktop/internal/core"
 )
 
 // Cell is one widget placed in a row with a relative width.
