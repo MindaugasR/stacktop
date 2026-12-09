@@ -1,0 +1,40 @@
+version: 2
+
+project_name: stacktop
+
+builds:
+  - id: stacktop
+    main: ./cmd/stacktop
+    binary: stacktop
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{.Version}}"]
+
+archives:
+  - formats: [tar.gz]
+    name_template: "stacktop_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, README.md, docs/**/*]
+
+nfpms:
+  - id: packages
+    package_name: stacktop
+    homepage: https://github.com/MindaugasR/stacktop
+    maintainer: MindaugasR
+    description: Live terminal dashboard for Linux servers
+    license: MIT
+    formats: [deb, rpm]
+    bindir: /usr/bin
+    contents:
+      - src: docs/
+        dst: /usr/share/doc/stacktop/
+        type: tree
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github
+  filters:
+    exclude: ["^docs:", "^test:"]
