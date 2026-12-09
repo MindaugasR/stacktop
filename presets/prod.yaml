@@ -1,0 +1,60 @@
+# stacktop preset: prod
+# Calm and cheap: what is wrong, not everything that is happening. No statement
+# history, no per-request tables, slower polling. Widgets of modules that were
+# not detected on this server are skipped silently.
+preset: prod
+theme: dark
+
+ui:
+  max_fps: 2
+
+pages:
+  - name: overview
+    rows:
+      # health at a glance
+      - widgets: [system.cpu, system.memory, system.disk, system.network]
+      # are the services keeping up
+      - widgets: [nginx.status, nginx.traffic:2, phpfpm.pool, mysql.stats]
+      # what hurts
+      - widgets: [mysql.slow, phpfpm.slow, nginx.errors]
+  - name: database
+    rows:
+      - widgets: [mysql.stats, mysql.qps:2]
+      - widgets: [mysql.queries]
+      - widgets: [mysql.slow, mysql.errors]
+  - name: php
+    rows:
+      - widgets: [phpfpm.pool, phpfpm.active, phpfpm.rate]
+      - widgets: [phpfpm.slow, phpfpm.errors]
+  - name: services
+    rows:
+      - widgets: [docker.containers]
+      - widgets: [systemd.services]
+  - name: processes
+    rows:
+      - widgets: [system.processes]
+
+# enter on a widget opens a screen with the details behind it
+zoom:
+  mysql.queries:
+    pages:
+      - name: now
+        rows:
+          - widgets: [mysql.queries]
+          - widgets: [mysql.locks, mysql.errors]
+      - name: slow
+        rows:
+          - widgets: [mysql.slow, mysql.digest]
+
+modules:
+  system:
+    intervals:
+      cpu: 2s
+      network: 2s
+      memory: 3s
+      disk: 30s
+      processes: 5s
+  mysql:
+    interval: 3s
+  phpfpm:
+    interval: 3s
