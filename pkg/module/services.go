@@ -1,0 +1,102 @@
+package module
+
+import (
+	"context"
+	"time"
+)
+
+// Services are shared by all modules so the same work is never done twice.
+type Services interface {
+	// Tail follows a file from its end (unless opts.FromStart), surviving
+	// rotation and truncation. One inotify watch per file; several callers
+	// get the same lines fanned out. The channel closes when ctx is done.
+	// A slow reader loses lines instead of blocking others.
+	Tail(ctx context.Context, path string, opts TailOptions) (<-chan Line, error)
+	// Proc gives cached /proc readers.
+	Proc() ProcFS
+	// Mask redacts secrets from s (see SPEC §11).
+	Mask(s string) string
+	// Clock is mockable in tests.
+	Clock() Clock
+}
+
+// TailOptions configure Services.Tail.
+type TailOptions struct {
+	FromStart bool // read the existing content first (default: from the end)
+	Buffer    int  // channel capacity; 0 means a default
+}
+
+// Line is one line read from a tailed file.
+type Line struct {
+	Path string
+	Text string
+	Time time.Time // when stacktop read it
+}
+
+// Clock abstracts time.
+type Clock interface {
+	Now() time.Time
+}
+
+// ProcFS reads /proc and /sys. Counters are cumulative; callers compute rates.
+type ProcFS interface {
+	Stat() (ProcStat, error)
+	MemInfo() (MemInfo, error)
+	LoadAvg() (LoadAvg, error)
+	Uptime() (time.Duration, error)
+	NetDev() ([]NetIface, error)
+	DiskStats() ([]DiskStat, error)
+	Mounts() ([]Mount, error)
+	Statfs(path string) (FSUsage, error)
+	Hostname() (string, error)
+}
+
+// CPUTimes are cumulative jiffies.
+type CPUTimes struct {
+	User, Nice, System, Idle, IOWait, IRQ, SoftIRQ, Steal uint64
+}
+
+// Total is the sum of all counted fields.
+func (c CPUTimes) Total() uint64 {
+	return c.User + c.Nice + c.System + c.Idle + c.IOWait + c.IRQ + c.SoftIRQ + c.Steal
+}
+
+// Busy is Total minus idle time (idle + iowait).
+func (c CPUTimes) Busy() uint64 { return c.Total() - c.Idle - c.IOWait }
+
+// ProcStat is /proc/stat.
+type ProcStat struct {
+	Total CPUTimes
+	Cores []CPUTimes
+}
+
+// MemInfo is /proc/meminfo, in bytes.
+type MemInfo struct {
+	Total, Free, Available, Buffers, Cached uint64
+	SwapTotal, SwapFree                     uint64
+}
+
+// LoadAvg is /proc/loadavg.
+type LoadAvg struct{ One, Five, Fifteen float64 }
+
+// NetIface is a row of /proc/net/dev (cumulative).
+type NetIface struct {
+	Name                 string
+	RxBytes, TxBytes     uint64
+	RxPackets, TxPackets uint64
+	RxErrs, TxErrs       uint64
+}
+
+// DiskStat is a row of /proc/diskstats (cumulative). Sectors are 512 bytes.
+type DiskStat struct {
+	Name                      string
+	Reads, Writes             uint64
+	ReadSectors, WriteSectors uint64
+	IOMillis                  uint64 // time spent doing I/O
+}
+
+// Mount is an entry of /proc/mounts.
+type Mount struct{ Device, Path, FSType string }
+
+// FSUsage is the result of statfs, in bytes.
+type FSUsage struct{ Total, Free, Avail uint64 }
