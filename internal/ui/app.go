@@ -87,6 +87,12 @@ func New(o Options) *Model {
 	return m
 }
 
+// rendererFPS is how often Bubble Tea may flush a frame to the terminal. Data
+// driven redraws are already throttled to ui.max_fps by the tick in Update; the
+// renderer only needs to be fast enough for key presses to feel instant, and
+// far below its default of 60 so an idle dashboard does not wake up all the time.
+func rendererFPS(maxFPS int) int { return max(maxFPS, 10) }
+
 // Close stops the background visibility worker.
 func (m *Model) Close() { m.apply.close() }
 
@@ -94,7 +100,7 @@ func (m *Model) Close() { m.apply.close() }
 func Run(o Options) error {
 	m := New(o)
 	defer m.Close()
-	_, err := tea.NewProgram(m).Run()
+	_, err := tea.NewProgram(m, tea.WithFPS(rendererFPS(m.o.MaxFPS))).Run()
 	return err
 }
 

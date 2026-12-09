@@ -354,3 +354,20 @@ func TestTitles(t *testing.T) {
 		t.Error("unknown widget falls back to its id")
 	}
 }
+
+func BenchmarkRender160x40(b *testing.B) {
+	t := &testing.T{}
+	f := newFixture(t)
+	f.m.th = NewTheme("dark")
+	f.resize(160, 40)
+	b.ReportAllocs()
+	for b.Loop() {
+		f.m.rebuild()
+	}
+}
+
+func TestRendererFPS(t *testing.T) {
+	if rendererFPS(4) != 10 || rendererFPS(30) != 30 {
+		t.Error("renderer fps")
+	}
+}
