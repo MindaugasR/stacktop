@@ -175,6 +175,7 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 		ch, err := rt.Services.Tail(ctx, p, module.TailOptions{})
 		if err != nil {
 			problems = append(problems, services.DescribeFileError(p, err))
+			explain(rt, accessWidgets, problems[len(problems)-1], "access_log")
 		} else {
 			started++
 			agg := newAggregator(rt, format, rt.Widgets)
@@ -190,6 +191,7 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 		ch, err := rt.Services.Tail(ctx, p, module.TailOptions{})
 		if err != nil {
 			problems = append(problems, services.DescribeFileError(p, err))
+			explain(rt, []string{"nginx.errors"}, problems[len(problems)-1], "error_log")
 		} else {
 			started++
 			m.wg.Add(1)
@@ -260,4 +262,36 @@ func parseErrorLine(text string, read time.Time) module.LogLine {
 		l.Level, l.Text = errorLevel(m[2]), m[3]
 	}
 	return l
+}
+
+// explain fills the widgets that cannot get data with the reason, instead of
+// leaving them on "waiting for data".
+func explain(rt module.Runtime, ids []string, problem, key string) {
+	msg := "cannot read " + problem
+	if strings.Contains(problem, "not a regular file") {
+		msg += `. In a container nginx logs to stdout: also log to a file (access_log /var/log/nginx/access-file.log main;) and set modules.nginx.` + key + ` to it`
+	}
+	for _, id := range ids {
+		if !slices.Contains(rt.Widgets, id) {
+			continue
+		}
+		switch id {
+		case "nginx.requests", "nginx.slowest":
+			rt.Emit.Emit(id, module.TableData{Columns: []module.Column{{Title: "NOTE"}}, Rows: [][]module.Cell{{{Text: msg, Severity: module.SevWarn}}}})
+		case "nginx.traffic":
+			rt.Emit.Emit(id, module.SparklineData{Label: "no data: " + short(problem), Unit: "req/s"})
+		case "nginx.status":
+			rt.Emit.Emit(id, module.StatData{Items: []module.KV{{Key: "note", Value: msg, Severity: module.SevWarn}}})
+		case "nginx.errors":
+			rt.Emit.Emit(id, module.LogLine{Level: module.LevelWarn, Source: "stacktop", Text: msg})
+		}
+	}
+}
+
+// short keeps the part of a problem that fits a sparkline label.
+func short(problem string) string {
+	if strings.Contains(problem, "not a regular file") {
+		return "log is stdout, not a file (see the requests panel)"
+	}
+	return problem
 }

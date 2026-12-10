@@ -1,0 +1,36 @@
+# stacktop preset: laravel
+# One Laravel app on a server or in a pod: the app, its exceptions and log,
+# queues and jobs, the scheduler, what the database knows (and Telescope, if
+# installed), and the machine under it. Widgets of modules that were not
+# detected are skipped silently; the database pages need DB_* in .env.
+preset: laravel
+theme: dark
+
+ui:
+  max_fps: 4
+
+pages:
+  - name: app
+    rows:
+      - widgets: [laravel.app:2, laravel.levels, laravel.errors]
+      - widgets: [laravel.exceptions]
+      - widgets: [laravel.log:2, laravel.workers]
+  - name: queues
+    rows:
+      - widgets: [laravel.queues, laravel.queue, laravel.workers]
+      - widgets: [laravel.failed:2, laravel.batches]
+      - widgets: [laravel.schedule]
+  - name: database
+    rows:
+      - widgets: [laravel.sessions, laravel.migrations]
+      - widgets: [laravel.requests:2, laravel.queries:2]
+      - widgets: [laravel.jobs, laravel.mail]
+  - name: web
+    rows:
+      - widgets: [nginx.requests:2, nginx.traffic, nginx.status]
+      - widgets: [phpfpm.pool, phpfpm.workers:2]
+      - widgets: [nginx.errors, phpfpm.errors, logs.stream]
+  - name: system
+    rows:
+      - widgets: [system.cpu, system.memory, system.disk, system.network]
+      - widgets: [system.processes]

@@ -12,7 +12,7 @@ import (
 
 // Default ring sizes (SPEC §3.6).
 const (
-	DefaultLogCap   = 500
+	DefaultLogCap   = 2000
 	DefaultSparkCap = 600 // 10 minutes at one point a second; wide terminals draw one column per point
 	defaultQueue    = 1024
 )
@@ -306,7 +306,7 @@ func (b *Bus) apply(ev event) {
 		}
 		ws.table = module.TableData{Columns: append([]module.Column(nil), d.Columns...), Rows: rows}
 	case module.LogLine:
-		d.Text = b.mask(d.Text)
+		d.Text = b.mask(cleanText(d.Text))
 		if d.Time.IsZero() {
 			d.Time = now
 		}

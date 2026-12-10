@@ -3,6 +3,7 @@ package laravel
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -101,7 +102,11 @@ func (p *poller) readDB(ctx context.Context, pr *project) {
 	if p.dbQueue(pr) {
 		qs, err := db.JobQueues(ctx, p.cfg.String("jobs_table", "jobs"), now)
 		if err != nil {
-			p.hint(idQueues, "jobs table: "+describeDBErr(err))
+			if noTable(err) {
+				p.hint(idQueues, "QUEUE_CONNECTION is database but there is no jobs table here (php artisan queue:table, then migrate)")
+			} else {
+				p.hint(idQueues, "jobs table: "+describeDBErr(err))
+			}
 		} else {
 			p.emitQueueRows(qs, pr.workers > 0)
 		}
@@ -111,7 +116,11 @@ func (p *poller) readDB(ctx context.Context, pr *project) {
 		switch {
 		case err != nil:
 			pr.failedTotal = -1
-			p.hint(idFailed, "failed_jobs table: "+describeDBErr(err))
+			if noTable(err) {
+				p.hint(idFailed, "This app does not keep failed jobs in the database (no failed_jobs table)")
+			} else {
+				p.hint(idFailed, "failed_jobs table: "+describeDBErr(err))
+			}
 		default:
 			pr.failedTotal = total
 			p.emit(idFailed, failedTable(rows, p.loc, now))
@@ -126,7 +135,11 @@ func (p *poller) readDB(ctx context.Context, pr *project) {
 	if p.show[idBatches] {
 		bs, err := db.Batches(ctx, p.cfg.String("batches_table", "job_batches"), max(p.cfg.Int("batches_limit", 10), 1))
 		if err != nil {
-			p.hint(idBatches, "job_batches table: "+describeDBErr(err))
+			if noTable(err) {
+				p.hint(idBatches, "No job batches here (no job_batches table: the app does not use Bus::batch)")
+			} else {
+				p.hint(idBatches, "job_batches table: "+describeDBErr(err))
+			}
 		} else {
 			p.emit(idBatches, batchesTable(bs, now))
 		}
@@ -333,24 +346,58 @@ func (p *poller) emitSchedule(pr *project, now time.Time) {
 	p.emit(idSchedule, scheduleTable(pr.tasks, pr.teleSched, pr.hasTele, p.loc, now))
 }
 
-// readMigrations compares database/migrations with the rows of the migrations table.
+// readMigrations compares database/migrations with the rows of the migrations
+// table: pending ones first, then those that ran, newest first. Laravel does
+// not record when a migration ran, only its batch; the date shown is the one
+// in the file name (when the migration was written).
 func (p *poller) readMigrations(ctx context.Context, db appDB, pr *project) {
-	ran, batchNo, err := db.Migrations(ctx, p.cfg.String("migrations_table", "migrations"))
+	ran, err := db.Migrations(ctx, p.cfg.String("migrations_table", "migrations"))
 	if err != nil {
 		pr.pending = -1
-		p.hint(idMigr, "migrations table: "+describeDBErr(err))
+		if noTable(err) {
+			p.hint(idMigr, "No migrations table: this database has not been migrated")
+		} else {
+			p.hint(idMigr, "migrations table: "+describeDBErr(err))
+		}
 		return
 	}
-	pending := pendingMigrations(pr.dir, ran)
-	pr.pending, pr.batchNo = len(pending), batchNo
-	tb := module.TableData{Columns: cols("MIGRATION", "STATE")}
+	names := make([]string, len(ran))
+	var last int64
+	for i, r := range ran {
+		names[i] = r.Name
+		last = max(last, r.Batch)
+	}
+	pending := pendingMigrations(pr.dir, names)
+	pr.pending, pr.batchNo = len(pending), last
+	p.emit(idMigr, migrationsTable(pending, ran, max(p.cfg.Int("migrations_limit", 25), 1)))
+}
+
+// migrationsTable lists pending migrations (they run in this order), then the
+// ones that ran, newest first, up to limit rows.
+func migrationsTable(pending []string, ran []migRow, limit int) module.TableData {
+	tb := module.TableData{Columns: cols("MIGRATION", "STATE", ">BATCH", "WRITTEN")}
 	for _, m := range pending {
-		tb.Rows = append(tb.Rows, []module.Cell{cell(m), sevCell("pending", module.SevWarn)})
+		tb.Rows = append(tb.Rows, []module.Cell{cell(m), sevCell("pending", module.SevWarn), cell(""), cell(migrationDate(m))})
 	}
-	if len(pending) == 0 {
-		tb.Rows = [][]module.Cell{{cell(fmt.Sprintf("all %d migrations ran (batch %d)", len(ran), batchNo)), cell("")}}
+	for i, r := range ran {
+		if len(tb.Rows) >= limit {
+			tb.Rows = append(tb.Rows, []module.Cell{cell(fmt.Sprintf("… and %d older", len(ran)-i)), cell(""), cell(""), cell("")})
+			break
+		}
+		tb.Rows = append(tb.Rows, []module.Cell{cell(r.Name), sevCell("ran", module.SevOK), cell(strconv.FormatInt(r.Batch, 10)), cell(migrationDate(r.Name))})
 	}
-	p.emit(idMigr, tb)
+	if len(tb.Rows) == 0 {
+		tb.Rows = [][]module.Cell{{cell("no migrations"), cell(""), cell(""), cell("")}}
+	}
+	return tb
+}
+
+// migrationDate is the YYYY-MM-DD at the start of a migration's name.
+func migrationDate(name string) string {
+	if len(name) >= 10 && name[4] == '_' && name[7] == '_' {
+		return name[:4] + "-" + name[5:7] + "-" + name[8:10]
+	}
+	return ""
 }
 
 // pendingMigrations lists the files in database/migrations the database has not run.
@@ -372,22 +419,64 @@ func pendingMigrations(dir string, ran []string) []string {
 }
 
 func (p *poller) readSessions(ctx context.Context, db appDB, now time.Time) {
-	if d := get(p.cur.env, "", "SESSION_DRIVER"); d != "" && d != "database" {
-		p.emit(idSessions, module.StatData{Items: []module.KV{{Key: "sessions", Value: fmt.Sprintf("SESSION_DRIVER is %q; only the database driver is read", d)}}})
+	driver := get(p.cur.env, "", "SESSION_DRIVER")
+	win := max(p.cfg.Duration("session_active", 5*time.Minute), time.Minute)
+	note := func(msg string) {
+		p.emit(idSessions, module.StatData{Items: []module.KV{{Key: "note", Value: msg}}})
+	}
+	if driver != "" && driver != "database" && driver != "file" {
+		note(fmt.Sprintf("Sessions are kept in %q, not in the database or in files; they cannot be counted from here", driver))
 		return
 	}
-	win := max(p.cfg.Duration("session_active", 5*time.Minute), time.Minute)
-	st, err := db.Sessions(ctx, p.cfg.String("session_table", "sessions"), now.Add(-win).Unix())
-	if err != nil {
-		p.emit(idSessions, module.StatData{Items: []module.KV{{Key: "sessions", Value: "sessions table: " + describeDBErr(err)}}})
+	if driver != "file" {
+		st, err := db.Sessions(ctx, p.cfg.String("session_table", "sessions"), now.Add(-win).Unix())
+		switch {
+		case err == nil:
+			p.emit(idSessions, module.StatData{Items: []module.KV{
+				{Key: "active (" + win.String() + ")", Value: strconv.FormatInt(st.Active, 10)},
+				{Key: "logged in", Value: strconv.FormatInt(st.Users, 10)},
+				{Key: "guests", Value: strconv.FormatInt(max(st.Active-st.Users, 0), 10)},
+				{Key: "stored", Value: strconv.FormatInt(st.Total, 10)},
+			}})
+			return
+		case !noTable(err):
+			note("sessions table: " + describeDBErr(err))
+			return
+		case driver == "database":
+			note("SESSION_DRIVER=database but there is no sessions table (php artisan session:table, then migrate)")
+			return
+		}
+		// no driver named and no table: Laravel's older default is files
+	}
+	active, total, ok := fileSessions(filepath.Join(p.cur.dir, "storage", "framework", "sessions"), now.Add(-win))
+	if !ok {
+		note("Sessions are not stored in the database or in storage/framework/sessions (SESSION_DRIVER is " + map[bool]string{true: "unset", false: driver}[driver == ""] + ")")
 		return
 	}
 	p.emit(idSessions, module.StatData{Items: []module.KV{
-		{Key: "active (" + win.String() + ")", Value: strconv.FormatInt(st.Active, 10)},
-		{Key: "logged in", Value: strconv.FormatInt(st.Users, 10)},
-		{Key: "guests", Value: strconv.FormatInt(max(st.Active-st.Users, 0), 10)},
-		{Key: "stored", Value: strconv.FormatInt(st.Total, 10)},
+		{Key: "active (" + win.String() + ")", Value: strconv.Itoa(active)},
+		{Key: "stored", Value: strconv.Itoa(total)},
+		{Key: "note", Value: "file sessions: logged-in users cannot be told apart"},
 	}})
+}
+
+// fileSessions counts the session files (SESSION_DRIVER=file): one per
+// visitor, its modification time is the last activity.
+func fileSessions(dir string, since time.Time) (active, total int, ok bool) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, 0, false
+	}
+	for _, e := range ents {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		total++
+		if fi, err := e.Info(); err == nil && fi.ModTime().After(since) {
+			active++
+		}
+	}
+	return active, total, total > 0
 }
 
 func batchesTable(bs []batch, now time.Time) module.TableData {

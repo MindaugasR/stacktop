@@ -37,6 +37,7 @@ theme: dark         # dark | light | tv      (default: dark)
 
 ui:
   max_fps: 4        # redraw rate limit, 1..30 (default: 4)
+  mouse: true       # wheel scrolling of logs (default: true); false leaves the mouse to the terminal
 
 tv:
   enabled: false    # same as --tv: wall-screen mode, see below
@@ -52,6 +53,7 @@ modules: {}         # per-module settings, see below
 | `preset` | starting layout, see [Presets](#presets). Same as `--preset` |
 | `theme` | colours. `:theme dark\|light\|tv\|plain` switches it while running |
 | `ui.max_fps` | how often the screen may redraw. Higher costs CPU, lower makes it feel sluggish |
+| `ui.mouse` | the mouse wheel scrolls log panels. While it is on, selecting text in the terminal needs `shift` held down; set `false` to get plain terminal selection back |
 | `pages` | the screens of your dashboard |
 | `zoom` | what `enter` opens on a widget or module, see [zoom views](zoom-views.md) |
 | `modules` | settings for each module |
@@ -79,13 +81,14 @@ pages:
 
 ## Presets
 
-`--preset default|prod|dev` or `preset:` picks the starting layout. Widgets of modules not
+`--preset default|prod|dev|laravel` or `preset:` picks the starting layout. Widgets of modules not
 detected on the server are left out, so one preset fits every server.
 
 | Preset | For | Shows |
 |---|---|---|
 | `default` | a quick look | health, nginx, logs |
 | `prod` | a server people depend on | health, saturation, slow queries/requests and errors; no per-request tables, slower polling (cheap) |
+| `laravel` | one Laravel app (server or pod) | app, exceptions, log, queues, failed jobs, schedule, database widgets and Telescope, web and system pages |
 | `dev` | your own machine | every request and every finished query, access logs, workers, top URLs; faster polling |
 
 `prod` and `dev` come with `zoom:` screens: `enter` on `running queries` opens a database screen
@@ -118,7 +121,7 @@ modules:
 | `nginx` | `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold` | [nginx](modules/nginx.md) |
 | `apache` | `status_url`, `username`, `password`, `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold`, `interval` | [apache](modules/apache.md) |
 | `caddy` | `admin`, `interval`, `access_log`, `error_log`, `ignore_paths`, `slow_threshold` | [caddy](modules/caddy.md) |
-| `laravel` | `path`, `paths`, `env_file`, `log_file`, `timezone`, `window`, `exceptions_limit`, `exceptions_level`, `interval`, `queue_connection`, `queues`, `queue_limit`, `redis_addr`, `redis_password`, `redis_prefix`, `redis_db`, `db_interval`, `db_username`, `db_password`, `db_host`, `db_port`, `db_socket`, `db_database`, `jobs_table`, `failed_table`, `failed_limit`, `telescope_table`, `telescope_limit`, `migrations_table`, `session_table`, `session_active`, `batches_table`, `batches_limit` | [laravel](modules/laravel.md) |
+| `laravel` | `path`, `paths`, `env_file`, `log_file`, `timezone`, `window`, `exceptions_limit`, `exceptions_level`, `interval`, `queue_connection`, `queues`, `queue_limit`, `redis_addr`, `redis_password`, `redis_prefix`, `redis_db`, `db_interval`, `db_username`, `db_password`, `db_host`, `db_port`, `db_socket`, `db_database`, `jobs_table`, `failed_table`, `failed_limit`, `telescope_table`, `telescope_limit`, `migrations_table`, `migrations_limit`, `session_table`, `session_active`, `batches_table`, `batches_limit` | [laravel](modules/laravel.md) |
 | `phpfpm` | `listen`, `status_path`, `slowlog`, `access_log`, `error_log`, `max_children`, `pool`, `interval` | [phpfpm](modules/phpfpm.md) |
 | `mysql` | `dsn`, `cnf`, `user`, `password`, `socket`, `host`, `redact_literals`, `interval`, `history_interval`, `history_min` | [mysql](modules/mysql.md) |
 | `redis` | `addr`, `username`, `password`, `password_file`, `tls`, `interval`, `redact_values`, `slowlog_entries`, `clients_limit`, `commands_limit`, `pubsub_patterns`, `pubsub_redact`, `streams` | [redis](modules/redis.md) |

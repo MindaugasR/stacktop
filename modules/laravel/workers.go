@@ -96,6 +96,9 @@ func workersTable(gs []workerGroup) module.TableData {
 	for _, g := range gs {
 		t.Rows = append(t.Rows, []module.Cell{{Text: g.Command}, {Text: strconv.Itoa(g.Count)}, {Text: module.FormatBytes(float64(g.RSS))}})
 	}
+	if len(gs) == 0 {
+		t.Rows = [][]module.Cell{{{Text: "no artisan workers in this container (they may run in another pod or machine)"}, {}, {}}}
+	}
 	return t
 }
 

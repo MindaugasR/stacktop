@@ -18,8 +18,8 @@ the outside**: it reads files, tails the log and asks Redis for queue sizes. It 
 | `laravel.workers` | table | running `queue:work`, `queue:listen`, `horizon`, `schedule:work`, `octane:start`, `reverb:start`, `pulse:*` of this project |
 | `laravel.failed` | table | the newest rows of `failed_jobs`: job, queue, first line of the exception (the count also shows in `laravel.app`) |
 | `laravel.schedule` | table | the scheduled tasks read from `app/Console/Kernel.php` and `routes/console.php` (command, when, flags); **with Telescope** also when each ran last |
-| `laravel.migrations` | table | migration files in `database/migrations` the database has not run (the count also shows in `laravel.app`) |
-| `laravel.sessions` | stat | active sessions, logged-in users, guests (`SESSION_DRIVER=database`) |
+| `laravel.migrations` | table | pending migrations first, then those that ran (newest first) with their batch and the date from the file name. Laravel does not record *when* a migration ran, only its batch. The pending count also shows in `laravel.app` |
+| `laravel.sessions` | stat | active sessions, logged-in users, guests (`SESSION_DRIVER=database`); with `file` sessions the files of `storage/framework/sessions` are counted (no logged-in split) |
 | `laravel.batches` | table | the newest job batches: progress, failures, state (`job_batches` table) |
 | `laravel.requests` | table | **Telescope:** newest requests with method, URI, status and duration |
 | `laravel.queries` | table | **Telescope:** newest queries folded by statement, most total time first |
@@ -54,6 +54,7 @@ These widgets read the application's own MySQL/MariaDB database with the login f
 sent, every `db_interval` (5 s). If the app uses another database (PostgreSQL, SQLite) these widgets
 say so; the rest of the module is not affected. The Telescope widgets need Laravel Telescope with
 the database driver (the `telescope_entries` table); without it they say "not installed".
+A table the app does not have (no `failed_jobs`, `job_batches` or `sessions`) is explained in its widget, it is not an error.
 Prefer a read-only database user: give the module its own with `db_username` / `db_password`.
 
 ## Workers
@@ -90,6 +91,7 @@ modules:
     telescope_table: telescope_entries
     telescope_limit: 15
     migrations_table: migrations
+    migrations_limit: 25
     session_table: sessions
     session_active: 5m
     batches_table: job_batches

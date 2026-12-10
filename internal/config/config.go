@@ -34,6 +34,9 @@ type Config struct {
 // UI holds display settings.
 type UI struct {
 	MaxFPS int `yaml:"max_fps"`
+	// Mouse turns mouse support (wheel scrolling of logs) on or off; nil means on.
+	// With it on, the terminal's own text selection needs shift held down.
+	Mouse *bool `yaml:"mouse"`
 }
 
 // TV holds TV-mode settings.
@@ -112,6 +115,9 @@ func Merge(base, over Config) Config {
 	}
 	if over.UI.MaxFPS != 0 {
 		out.UI.MaxFPS = over.UI.MaxFPS
+	}
+	if over.UI.Mouse != nil {
+		out.UI.Mouse = over.UI.Mouse
 	}
 	if over.TV.Enabled {
 		out.TV.Enabled = true

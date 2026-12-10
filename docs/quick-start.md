@@ -23,6 +23,9 @@ The dashboard on made-up data, so you can try every key before pointing it at a 
 | `/` | filter the focused panel: `/timeout` or `/re:5\d\d` |
 | `:` | commands: `:modules`, `:mysql`, `:preset prod`, `:theme light`, `:interval mysql 5s` |
 | `p` | pause the screen to read it |
+| wheel, `↑` `↓`, `pgup` `pgdn`, `home` `end` | scroll a log panel back. It stops moving while you read (new lines wait); `end` or scrolling to the bottom follows again |
+| `y` / `Y` | copy the focused log panel (what is on screen / the whole buffer) to the clipboard through the terminal (OSC 52; needs a terminal that allows it) |
+| `m` | mouse on / off. Off lets the terminal select and copy text; on makes the wheel scroll logs |
 | `?` | help, and which modules run |
 
 ## 3. Run it for real
@@ -49,6 +52,7 @@ lists each module, what was found, which files are readable and what to change. 
 
     stacktop --preset prod      # calm: what is wrong, cheap to run
     stacktop --preset dev       # everything that happens: every request, every query
+    stacktop --preset laravel   # one Laravel app: exceptions, queues, schedule, database, Telescope, the machine under it
 
 ![prod](img/prod.svg)
 

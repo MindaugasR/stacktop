@@ -21,7 +21,8 @@ type entry struct {
 	Time    time.Time
 	Env     string
 	Level   string
-	Message string // first line of the message
+	Message string // first line of the message, without the JSON context (what exceptions are grouped by)
+	Context string // the JSON context Monolog appended: {"url":...} {"uid":...}
 	Class   string // exception class, when there is one
 	Where   string // file:line of the exception
 	Lines   int    // continuation lines (stack trace)
@@ -31,6 +32,9 @@ type entry struct {
 // worth more than "Server Error".
 func (e *entry) text() string {
 	t := e.Message
+	if e.Context != "" && e.Class == "" {
+		t += " " + e.Context // a plain message keeps its context: that is where the data is
+	}
 	if e.Class != "" {
 		short := e.Class[strings.LastIndexByte(e.Class, '\\')+1:]
 		t = short + ": " + e.Message
@@ -126,9 +130,9 @@ func finish(e *entry) *entry {
 			}
 		}
 	}
-	// A context blob after the message is noise in a one-line view.
+	// The context blob is kept apart: it must not make every message unique when grouping.
 	if i := strings.Index(e.Message, " {\""); i > 0 && e.Class == "" {
-		e.Message = e.Message[:i]
+		e.Message, e.Context = e.Message[:i], strings.TrimSpace(e.Message[i:])
 	}
 	e.Message = strings.TrimSpace(e.Message)
 	return e

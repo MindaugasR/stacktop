@@ -249,6 +249,10 @@ func (t *tail) open(fromEnd bool) error {
 	if err != nil {
 		return err
 	}
+	if st, err := f.Stat(); err == nil && !st.Mode().IsRegular() {
+		f.Close()
+		return ErrNotRegular
+	}
 	var off int64
 	if fromEnd {
 		if off, err = f.Seek(0, io.SeekEnd); err != nil {

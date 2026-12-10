@@ -58,6 +58,7 @@ type Options struct {
 	Actions  Actions       // what `:` commands may change
 	TV       bool          // wall-screen mode: no footer, no focus mark, pages rotate
 	Rotate   time.Duration // time per page in TV mode
+	NoMouse  bool          // leave the mouse to the terminal (text selection) and give up wheel scrolling
 }
 
 type tickMsg time.Time
@@ -86,6 +87,8 @@ type Model struct {
 	pageAt  time.Time // when the current page came up (TV rotation)
 	help    bool
 	frozen  *frozenSource
+	held    map[string][]module.LogLine // log panels being read: the buffer as it was when scrolling started
+	off     map[string]int              // by widget id: entries scrolled back from the newest
 	sticky  sticky
 	view    string
 	lastVer uint64
@@ -429,6 +432,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.tick()
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
+	case tea.MouseWheelMsg:
+		if m.prompt == nil && !m.help && m.info == nil {
+			m.onWheel(msg)
+			m.rebuild()
+		}
 	}
 	return m, nil
 }
@@ -549,6 +557,13 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.sticky.reset()
 			m.requestVisible()
 		}
+	case "m":
+		m.o.NoMouse = !m.o.NoMouse
+		if m.o.NoMouse {
+			m.notice("mouse off: select and copy text with the terminal (press m for wheel scrolling again)", false)
+		} else {
+			m.notice("mouse on: wheel scrolls logs (hold shift to select text)", false)
+		}
 	case "p":
 		m.paused = !m.paused
 		if m.paused {
@@ -557,6 +572,15 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.frozen = nil
 		}
 	default:
+		if !m.help {
+			if cmd, ok := m.copyKey(s); ok {
+				m.rebuild()
+				return m, cmd
+			}
+			if m.scrollKey(s) {
+				break
+			}
+		}
 		if m.controlKey(s) {
 			return m, nil
 		}
@@ -622,6 +646,9 @@ func (m *Model) setFilter(id, raw string) {
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.view)
 	v.AltScreen = true
+	if !m.o.NoMouse {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	return v
 }
 
@@ -670,8 +697,15 @@ func (m *Model) panelFor(id string, w, h int, focused bool) []string {
 		n = 1 << 20 // the matches may be anywhere in the buffer
 	}
 	snap, ok := m.src().Widget(id, n)
+	held, reading := m.held[id]
+	if ok && reading {
+		snap.Logs = held
+	}
 	if ok {
 		snap = f.apply(snap)
+	}
+	if ok && reading {
+		snap.Logs = snap.Logs[:max(len(snap.Logs)-m.off[id], min(len(snap.Logs), 1))]
 	}
 	var content []string
 	switch {
@@ -692,6 +726,9 @@ func (m *Model) panelFor(id string, w, h int, focused bool) []string {
 	}
 	if f.raw != "" {
 		title += "  /" + f.raw
+	}
+	if reading {
+		title += fmt.Sprintf("  ⏸ scrolled back %d · end = follow", m.off[id])
 	}
 	return renderPanel(m.th, title, content, w, h, focused)
 }
@@ -1057,6 +1094,9 @@ func (m *Model) renderHelp(w, h int) []string {
 		"  :                 command line: :<module>, :logs, :modules, :preset, :theme, :interval (:help lists them)",
 		"  /                 filter the focused panel (text, or re:regex); enter keeps it, esc clears it",
 		"  p                 pause / resume updates",
+		"  y / Y             copy the log panel (about what is on screen / the whole buffer) to the clipboard (OSC 52)",
+		"  m                 mouse on / off: off lets the terminal select text; on = wheel scrolls logs",
+		"  wheel, ↑↓ j k     scroll a log back (it stops moving while you read); pgup pgdn; home / end = oldest / follow",
 		"  1-9               switch page",
 		"  ?                 this help",
 		"  q, ctrl+c         quit",
