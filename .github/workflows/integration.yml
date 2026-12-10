@@ -1,0 +1,40 @@
+name: integration
+
+# Tests against real servers (PostgreSQL, MongoDB, MySQL, Redis, Kafka) in
+# throwaway containers. Slow and heavy on downloads, so they run by hand
+# (Actions > integration > Run workflow) and once a week, not on every push.
+on:
+  workflow_dispatch:
+    inputs:
+      module:
+        description: "Only this module (postgres, mongodb, mysql, redis, kafka); empty runs all"
+        required: false
+        default: ""
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  real-servers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: integration tests
+        env:
+          ONLY: ${{ inputs.module }}
+        run: |
+          set -eu
+          mods="postgres mongodb mysql redis kafka"
+          if [ -n "${ONLY:-}" ]; then mods="$ONLY"; fi
+          for m in $mods; do
+            case "$m" in postgres|mongodb|mysql|redis|kafka) ;; *) echo "unknown module $m"; exit 2;; esac
+            echo "::group::$m"
+            go test -tags integration -count=1 -timeout 20m "./modules/$m"
+            echo "::endgroup::"
+          done
