@@ -1,0 +1,21 @@
+# For examples/postgres-demo/demo.sh: a PostgreSQL in a container on 127.0.0.1:55432.
+# The role 'stacktop' only has pg_monitor, the way a real monitoring login should.
+pages:
+  - name: postgres
+    rows:
+      - widgets: [postgres.stats, postgres.queries:2]
+      - widgets: [postgres.locks, postgres.statements]
+      - widgets: [postgres.tps, postgres.connections]
+  - name: more
+    rows:
+      - widgets: [postgres.databases, postgres.tables]
+      - widgets: [postgres.replication]
+
+modules:
+  postgres:
+    host: 127.0.0.1
+    port: 55432
+    user: stacktop
+    password: stacktop
+    dbname: shop
+    sslmode: disable
