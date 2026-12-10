@@ -1,0 +1,19 @@
+# For examples/mysql-demo/demo.sh: a MySQL in a container on 127.0.0.1:53306.
+# The user 'stacktop' only has PROCESS and read access to performance_schema,
+# the way a real monitoring login should.
+pages:
+  - name: mysql
+    rows:
+      - widgets: [mysql.stats, mysql.queries:2]
+      - widgets: [mysql.history, mysql.slow]
+      - widgets: [mysql.qps, mysql.threads]
+  - name: more
+    rows:
+      - widgets: [mysql.digest, mysql.locks]
+      - widgets: [mysql.sizes, mysql.replication, mysql.errors]
+
+modules:
+  mysql:
+    host: 127.0.0.1:53306
+    user: stacktop
+    password: stacktop
