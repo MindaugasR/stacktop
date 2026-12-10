@@ -125,6 +125,7 @@ modules:
 | `phpfpm` | `listen`, `status_path`, `slowlog`, `access_log`, `error_log`, `max_children`, `pool`, `interval` | [phpfpm](modules/phpfpm.md) |
 | `mysql` | `dsn`, `cnf`, `user`, `password`, `socket`, `host`, `redact_literals`, `interval`, `history_interval`, `history_min` | [mysql](modules/mysql.md) |
 | `postgres` | `dsn`, `host`, `port`, `user`, `password`, `password_file`, `dbname`, `sslmode`, `redact_literals`, `show_idle`, `statements`, `interval` | [postgres](modules/postgres.md) |
+| `mongodb` | `uri`, `host`, `port`, `user`, `password`, `password_file`, `auth_source`, `tls`, `direct`, `dbname`, `redact_literals`, `interval` | [mongodb](modules/mongodb.md) |
 | `redis` | `addr`, `username`, `password`, `password_file`, `tls`, `interval`, `redact_values`, `slowlog_entries`, `clients_limit`, `commands_limit`, `pubsub_patterns`, `pubsub_redact`, `streams` | [redis](modules/redis.md) |
 | `rabbitmq` | `url`, `username`, `password`, `password_file`, `vhost`, `queue_limit`, `hide_queues`, `interval`, `log_file` | [rabbitmq](modules/rabbitmq.md) |
 | `kafka` | `brokers`, `tls`, `insecure_skip_verify`, `interval`, `topics`, `show_internal`, `limit`, `group_limit` | [kafka](modules/kafka.md) |

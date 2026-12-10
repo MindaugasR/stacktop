@@ -102,6 +102,19 @@ This file is generated: `go run ./internal/docshots widgets`.
 |---|---|---|---|
 | `logs.stream` | logstream | Merged tail of application and system logs | default, prod, dev, tv |
 
+## mongodb
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `mongodb.stats` | stat | Version and role, uptime, operations/s, connections, memory, WiredTiger cache, network, asserts, cursors | prod, dev |
+| `mongodb.operations` | table | Operations executing now, longest first: user, namespace, plan, the command's shape without its values | prod, dev |
+| `mongodb.ops` | sparkline | Operations per second over time | prod, dev |
+| `mongodb.connections` | sparkline | Open connections over time |  |
+| `mongodb.slow` | table | The profiler's latest operations (system.profile): time, plan, documents examined vs returned. Needs profiling on | prod, dev |
+| `mongodb.databases` | table | Size on disk per database |  |
+| `mongodb.collections` | table | Collections of one database by size: documents, data, storage, indexes (refreshed every minute) |  |
+| `mongodb.replication` | stat | Replica set members, their state and lag, the oplog window; says so for a standalone |  |
+
 ## mysql
 
 | Widget | Type | Shows | In presets |

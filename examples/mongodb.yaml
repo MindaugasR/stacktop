@@ -1,0 +1,22 @@
+# MongoDB on this machine or in a container. See docs/modules/mongodb.md for the
+# read-only user.
+pages:
+  - name: mongodb
+    rows:
+      - widgets: [mongodb.stats, mongodb.operations:2]
+      - widgets: [mongodb.slow]
+      - widgets: [mongodb.ops, mongodb.connections]
+  - name: more
+    rows:
+      - widgets: [mongodb.databases, mongodb.collections]
+      - widgets: [mongodb.replication]
+
+modules:
+  mongodb:
+    host: 127.0.0.1
+    port: 27017
+    user: stacktop             # clusterMonitor on admin + read on your database
+    password_file: /home/you/.config/stacktop/mongo-password   # chmod 600, one line
+    auth_source: admin
+    dbname: shop               # which database collections and the profiler are read from
+    # uri: "mongodb+srv://…"   # instead of the pieces above (set direct: true to watch one node)
