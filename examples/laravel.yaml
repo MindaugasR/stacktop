@@ -5,9 +5,14 @@ pages:
       - widgets: [laravel.app:2, laravel.levels, laravel.errors]
       - widgets: [laravel.exceptions:2, laravel.queues]
       - widgets: [laravel.log:2, laravel.workers]
+  - name: telescope                # needs Laravel Telescope (database driver)
+    rows:
+      - widgets: [laravel.requests:2, laravel.queries:2]
+      - widgets: [laravel.jobs, laravel.failed, laravel.mail]
 
 modules:
   laravel:
     path: /var/www/shop
     # timezone: Europe/Vilnius     # when config/app.php sets one
     # redis_addr: 127.0.0.1:6379   # when .env names a Docker host such as "redis"
+    # db_username: stacktop        # a read-only database user instead of the one in .env

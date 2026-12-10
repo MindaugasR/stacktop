@@ -16,6 +16,12 @@ the outside**: it reads files, tails the log and asks Redis for queue sizes. It 
 | `laravel.queues` | table | Redis queues: ready, delayed, reserved |
 | `laravel.queue` | sparkline | ready jobs in all queues over time |
 | `laravel.workers` | table | running `queue:work`, `queue:listen`, `horizon`, `schedule:work`, `octane:start`, `reverb:start`, `pulse:*` of this project |
+| `laravel.failed` | table | the newest rows of `failed_jobs`: job, queue, first line of the exception (the count also shows in `laravel.app`) |
+| `laravel.requests` | table | **Telescope:** newest requests with method, URI, status and duration |
+| `laravel.queries` | table | **Telescope:** newest queries folded by statement, most total time first |
+| `laravel.jobs` | table | **Telescope:** newest jobs with status (failed in red) |
+| `laravel.schedule` | table | **Telescope:** newest scheduled task runs |
+| `laravel.mail` | table | **Telescope:** newest mails sent |
 
 The log is read from the newest `storage/logs/*.log` (so `daily` channels roll over at midnight).
 The last megabyte is read at start so the exception and level widgets are not empty.
@@ -24,8 +30,18 @@ The last megabyte is read at start so the exception and level widgets are not em
 
 `QUEUE_CONNECTION=redis` is read from `.env`: host, port, password, db and the key prefix
 (`REDIS_PREFIX`, else Laravel's `<app-name>_database_`) come from there too. A queue with ready jobs
-and no worker on this machine is highlighted (workers may run elsewhere; then ignore it). The
-`database` driver is not read yet.
+and no worker on this machine is highlighted (workers may run elsewhere; then ignore it).
+
+`QUEUE_CONNECTION=database` is read from the `jobs` table (ready, delayed, reserved per queue).
+
+## Database (failed jobs, database queue, Telescope)
+
+These widgets read the application's own MySQL/MariaDB database with the login from `.env`
+(`DB_HOST`, `DB_PORT`, `DB_SOCKET`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`). Only `SELECT` is
+sent, every `db_interval` (5 s). If the app uses another database (PostgreSQL, SQLite) these widgets
+say so; the rest of the module is not affected. The Telescope widgets need Laravel Telescope with
+the database driver (the `telescope_entries` table); without it they say "not installed".
+Prefer a read-only database user: give the module its own with `db_username` / `db_password`.
 
 ## Workers
 
@@ -53,6 +69,13 @@ modules:
     redis_password: ""
     redis_prefix: ""
     redis_db: 0
+    db_interval: 5s                 # how often the database widgets refresh
+    db_username: ""                 # override .env (also db_password, db_host, db_port, db_socket, db_database)
+    jobs_table: jobs
+    failed_table: failed_jobs
+    failed_limit: 15
+    telescope_table: telescope_entries
+    telescope_limit: 15
 ```
 
 ## Privacy

@@ -424,7 +424,7 @@ func TestNoProjectWarns(t *testing.T) {
 }
 
 func TestNonRedisQueueIsExplained(t *testing.T) {
-	dir := fakeProject(t, "QUEUE_CONNECTION=database\n")
+	dir := fakeProject(t, "QUEUE_CONNECTION=beanstalkd\n")
 	svc := services.New(services.Options{})
 	defer svc.Close()
 	r := newRec()
@@ -436,7 +436,7 @@ func TestNonRedisQueueIsExplained(t *testing.T) {
 	defer m.Stop()
 	eventually(t, "queues", func() bool { _, n := r.get(idQueues); return n > 0 })
 	d, _ := r.get(idQueues)
-	if txt := d.(module.TableData).Rows[0][0].Text; !strings.Contains(txt, `"database"`) {
+	if txt := d.(module.TableData).Rows[0][0].Text; !strings.Contains(txt, `"beanstalkd"`) {
 		t.Errorf("%q", txt)
 	}
 }

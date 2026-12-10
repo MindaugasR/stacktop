@@ -86,6 +86,12 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `laravel.queues` | table | Redis queues: ready, delayed and reserved jobs (QUEUE_CONNECTION=redis) | dev, prod |
 | `laravel.queue` | sparkline | Ready jobs in all queues over time |  |
 | `laravel.workers` | table | Running artisan queue:work, horizon, schedule:work, octane, reverb ... processes of this project | dev, prod |
+| `laravel.failed` | table | The newest rows of the failed_jobs table: job, queue and the first line of the exception | dev, prod |
+| `laravel.requests` | table | Laravel Telescope: the newest requests with method, URI, status and duration | dev |
+| `laravel.queries` | table | Laravel Telescope: the newest queries folded by statement, most total time first | dev |
+| `laravel.jobs` | table | Laravel Telescope: the newest queued jobs with their status | dev |
+| `laravel.schedule` | table | Laravel Telescope: the newest scheduled task runs |  |
+| `laravel.mail` | table | Laravel Telescope: the newest mails sent |  |
 
 ## logs
 

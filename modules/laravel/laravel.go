@@ -74,6 +74,12 @@ func (*Module) Widgets() []module.WidgetSpec {
 		w(idQueues, "queues", module.Table, "Redis queues: ready, delayed and reserved jobs (QUEUE_CONNECTION=redis)", []string{"dev", "prod"}),
 		w(idQueue, "jobs waiting", module.Sparkline, "Ready jobs in all queues over time", nil),
 		w(idWorkers, "workers", module.Table, "Running artisan queue:work, horizon, schedule:work, octane, reverb ... processes of this project", []string{"dev", "prod"}),
+		w(idFailed, "failed jobs", module.Table, "The newest rows of the failed_jobs table: job, queue and the first line of the exception", []string{"dev", "prod"}),
+		w(idRequests, "requests (telescope)", module.Table, "Laravel Telescope: the newest requests with method, URI, status and duration", []string{"dev"}),
+		w(idQueries, "slow queries (telescope)", module.Table, "Laravel Telescope: the newest queries folded by statement, most total time first", []string{"dev"}),
+		w(idJobs, "jobs (telescope)", module.Table, "Laravel Telescope: the newest queued jobs with their status", []string{"dev"}),
+		w(idSchedule, "schedule (telescope)", module.Table, "Laravel Telescope: the newest scheduled task runs", nil),
+		w(idMail, "mail (telescope)", module.Table, "Laravel Telescope: the newest mails sent", nil),
 	}
 }
 
@@ -188,6 +194,18 @@ type project struct {
 	tailPath string
 	cancel   context.CancelFunc
 	failing  string // last queue problem reported
+
+	workers int // artisan worker processes seen on this machine
+
+	// the application's database (jobs, failed_jobs, Telescope)
+	db          appDB
+	dbErr       string
+	dbTried     time.Time
+	dbLast      time.Time
+	dbReported  string
+	hasTele     bool
+	teleChecked time.Time
+	failedTotal int64 // -1 when unknown
 }
 
 type poller struct {
@@ -241,9 +259,7 @@ func (p *poller) run(ctx context.Context, every time.Duration) {
 	for {
 		select {
 		case <-ctx.Done():
-			if p.cur != nil && p.cur.cancel != nil {
-				p.cur.cancel()
-			}
+			p.cur.close()
 			p.wg.Wait()
 			return
 		case <-t.C:
@@ -271,10 +287,8 @@ func (p *poller) selected() (string, []string) {
 func (p *poller) tick(ctx context.Context) {
 	dir, ls := p.selected()
 	if p.cur == nil || p.cur.dir != dir {
-		if p.cur != nil && p.cur.cancel != nil {
-			p.cur.cancel()
-		}
-		p.cur = &project{dir: dir, stats: &stats{window: p.cfg.Duration("window", windowDefault)}}
+		p.cur.close()
+		p.cur = &project{dir: dir, failedTotal: -1, stats: &stats{window: p.cfg.Duration("window", windowDefault)}}
 		for i, d := range p.dirs {
 			if d == dir {
 				p.cur.label = ls[i]
@@ -320,11 +334,15 @@ func (p *poller) tick(ctx context.Context) {
 	}
 
 	var workers []workerGroup
-	if p.want(idWorkers, idApp) {
+	if p.want(idWorkers, idApp, idQueues) {
 		if procs, err := p.rt.Services.Proc().Processes(); err == nil {
 			workers = findWorkers(procs, dir, uint64(os.Getpagesize()))
 		}
+		pr.workers = len(workers)
 		p.emit(idWorkers, workersTable(workers))
+	}
+	if p.wantDB() {
+		p.readDB(ctx, pr)
 	}
 	if p.show[idApp] {
 		p.emit(idApp, p.appStat(pr, workers))
@@ -513,6 +531,13 @@ func (p *poller) appStat(pr *project, workers []workerGroup) module.StatData {
 	if db := dbSummary(env); db != "" {
 		add("database", db)
 	}
+	if pr.failedTotal >= 0 {
+		sev := module.SevNone
+		if pr.failedTotal > 0 {
+			sev = module.SevWarn
+		}
+		addSev("failed jobs", strconv.FormatInt(pr.failedTotal, 10), sev)
+	}
 	add("queue", get(env, "sync", "QUEUE_CONNECTION"))
 	add("cache", get(env, "file", "CACHE_STORE", "CACHE_DRIVER"))
 	if s := get(env, "", "SESSION_DRIVER"); s != "" {
@@ -563,8 +588,11 @@ func dbSummary(env map[string]string) string {
 
 func (p *poller) readQueues(ctx context.Context, pr *project, haveWorkers bool) {
 	conn := p.cfg.String("queue_connection", get(pr.env, "sync", "QUEUE_CONNECTION"))
+	if conn == "database" {
+		return // readDB fills the queue widgets
+	}
 	if conn != "redis" {
-		hint := fmt.Sprintf("queue connection is %q; only the redis driver is read so far", conn)
+		hint := fmt.Sprintf("queue connection is %q; only the redis and database drivers are read", conn)
 		p.emit(idQueues, module.TableData{Columns: []module.Column{{Title: "QUEUE"}}, Rows: [][]module.Cell{{{Text: hint}}}})
 		return
 	}
@@ -593,6 +621,10 @@ func (p *poller) readQueues(ctx context.Context, pr *project, haveWorkers bool) 
 		pr.failing = ""
 		p.rt.Emit.Status(module.ModuleStatus{State: module.OK, Message: "ok"})
 	}
+	p.emitQueueRows(qs, haveWorkers)
+}
+
+func (p *poller) emitQueueRows(qs []queueInfo, haveWorkers bool) {
 	var ready int64
 	tb := module.TableData{Columns: []module.Column{{Title: "QUEUE"}, {Title: "READY", Align: module.AlignRight},
 		{Title: "DELAYED", Align: module.AlignRight}, {Title: "RESERVED", Align: module.AlignRight}}}
@@ -611,4 +643,18 @@ func (p *poller) readQueues(ctx context.Context, pr *project, haveWorkers bool) 
 	}
 	p.emit(idQueues, tb)
 	p.emit(idQueue, module.SparklineData{Label: fmt.Sprintf("%d ready", ready), Point: float64(ready), Unit: "jobs"})
+}
+
+// close stops the log tail and drops the database connection.
+func (pr *project) close() {
+	if pr == nil {
+		return
+	}
+	if pr.cancel != nil {
+		pr.cancel()
+	}
+	if pr.db != nil {
+		_ = pr.db.Close()
+		pr.db = nil
+	}
 }
