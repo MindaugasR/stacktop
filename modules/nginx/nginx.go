@@ -51,6 +51,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 	return []module.WidgetSpec{
 		{ID: "nginx.requests", Title: "requests", Type: module.Table, Description: "Latest requests", DefaultIn: def},
 		{ID: "nginx.traffic", Title: "traffic", Type: module.Sparkline, Description: "Requests per second", DefaultIn: def},
+		{ID: "nginx.flow", Title: "nginx traffic", Type: module.Flow, Description: "This server's part of the traffic map: requests in, how they ended, static files and where the rest is passed on (access log and nginx.conf)"},
 		{ID: "nginx.status", Title: "status", Type: module.Stat, Description: "Status classes and timing over the last minute", DefaultIn: def},
 		{ID: "nginx.slowest", Title: "slowest", Type: module.Table, Description: "Slowest requests of the last 5 minutes (needs $request_time)", DefaultIn: []string{"dev"}},
 		{ID: "nginx.errors", Title: "errors", Type: module.LogStream, Description: "nginx error log", DefaultIn: def},
@@ -116,6 +117,9 @@ func (*Module) Detect(_ context.Context, env module.DetectEnv) module.Detection 
 	d.Details["format_name"] = formatName
 	d.Details["log_format"] = def.template
 	d.Details["escape"] = def.escape
+	if len(cfg.upstreams) > 0 {
+		d.Details["upstreams"] = encodeUpstreams(cfg.upstreams)
+	}
 
 	switch f, err := compileFormat(def.template); {
 	case def.escape == "json":
@@ -132,7 +136,7 @@ func (*Module) Detect(_ context.Context, env module.DetectEnv) module.Detection 
 	return d
 }
 
-var accessWidgets = []string{"nginx.requests", "nginx.traffic", "nginx.status", "nginx.slowest"}
+var accessWidgets = []string{"nginx.requests", "nginx.traffic", "nginx.status", "nginx.slowest", "nginx.flow"}
 
 // Start implements module.Module.
 func (m *Module) Start(ctx context.Context, rt module.Runtime) error {

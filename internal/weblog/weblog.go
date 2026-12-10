@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MindaugasR/stacktop/internal/webflow"
 	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
@@ -39,10 +40,12 @@ const (
 	SuffixSlowest   = ".slowest"
 	SuffixTop       = ".top"
 	SuffixClients   = ".clients"
+	// SuffixFlow is this server's part of the traffic map.
+	SuffixFlow = ".flow"
 )
 
 // Suffixes lists every widget the aggregator can fill.
-var Suffixes = []string{SuffixRequests, SuffixTraffic, SuffixBandwidth, SuffixStatus, SuffixCodes, SuffixSlowest, SuffixTop, SuffixClients}
+var Suffixes = []string{SuffixRequests, SuffixTraffic, SuffixBandwidth, SuffixStatus, SuffixCodes, SuffixSlowest, SuffixTop, SuffixClients, SuffixFlow}
 
 // Options configure an Aggregator.
 type Options struct {
@@ -51,6 +54,9 @@ type Options struct {
 	Parse     func(line string) (Entry, bool)
 	Runtime   module.Runtime
 	SetupHint string // shown when lines do not parse: "set modules.apache.log_format"
+	// Upstreams are where the server passes dynamic requests on to, when known:
+	// the traffic map draws a link to each.
+	Upstreams []webflow.Upstream
 }
 
 const (
@@ -67,6 +73,7 @@ const (
 
 type bucket struct {
 	n, c2, c3, c4, c5 int
+	static            int // requests for static files
 	bytes             int64
 	durSum, durMax    time.Duration
 	durN              int
@@ -184,6 +191,9 @@ func (a *Aggregator) Add(line string, read time.Time) {
 	a.total++
 	a.cur.n++
 	a.cur.bytes += e.Bytes
+	if webflow.IsStatic(e.Path) {
+		a.cur.static++
+	}
 	switch {
 	case e.Status >= 500:
 		a.cur.c5++
@@ -245,6 +255,9 @@ func (a *Aggregator) Tick(now time.Time) {
 	if a.shown(SuffixStatus) {
 		a.emit(SuffixStatus, a.statusData())
 	}
+	if a.shown(SuffixFlow) {
+		a.emit(SuffixFlow, a.flowData())
+	}
 	if !a.dirty {
 		return
 	}
@@ -262,6 +275,29 @@ func (a *Aggregator) Tick(now time.Time) {
 	if a.shown(SuffixClients) {
 		a.emit(SuffixClients, a.clientsTable(now))
 	}
+}
+
+// flowData is this server's part of the traffic map, from the last minute.
+func (a *Aggregator) flowData() module.FlowData {
+	var sum bucket
+	for i := range a.wfilled {
+		b := a.window[i]
+		sum.n += b.n
+		sum.c2 += b.c2
+		sum.c3 += b.c3
+		sum.c4 += b.c4
+		sum.c5 += b.c5
+		sum.static += b.static
+		sum.durSum += b.durSum
+		sum.durN += b.durN
+	}
+	secs := float64(max(a.wfilled, 1))
+	t := webflow.Traffic{Node: a.o.Prefix, Total: float64(sum.n) / secs, C2: float64(sum.c2) / secs, C3: float64(sum.c3) / secs,
+		C4: float64(sum.c4) / secs, C5: float64(sum.c5) / secs, Static: float64(sum.static) / secs, AvgMs: -1, Upstreams: a.o.Upstreams}
+	if a.seenDur && sum.durN > 0 {
+		t.AvgMs = float64(sum.durSum.Milliseconds()) / float64(sum.durN)
+	}
+	return webflow.Build(t)
 }
 
 func sev(n int, s module.Severity) module.Severity {

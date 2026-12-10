@@ -174,7 +174,7 @@ func buildLayout(d module.FlowData, w, h int) (*flowLayout, bool) {
 	}
 	var links []module.FlowLink
 	for _, l := range d.Links {
-		if byID[l.From] != nil && byID[l.To] != nil && l.Rate >= 0 {
+		if byID[l.From] != nil && byID[l.To] != nil {
 			links = append(links, l)
 		}
 	}
@@ -553,7 +553,7 @@ var heavyGlyph = map[[4]bool]rune{
 
 // drawLink draws one hop between neighbouring columns.
 func (lo *flowLayout) drawLink(g fgrid, l *flink, maxRate float64) {
-	heavy := maxRate > 0 && l.l.Rate >= maxRate*0.25
+	heavy := maxRate > 0 && l.l.Rate >= maxRate*0.25 // an unmeasured link (Rate < 0) is never heavy
 	y1, y2 := l.from.mid(), l.to.mid()
 	xs := l.from.x + l.from.wd // first cell right of the source
 	xt := l.to.x - 1           // last cell left of the target
@@ -594,7 +594,7 @@ func (lo *flowLayout) drawLink(g fgrid, l *flink, maxRate float64) {
 // label writes the rate above the last run of a link, if that part of the
 // picture is still empty. Only the hop into a real service gets one.
 func (lo *flowLayout) label(g fgrid, l *flink) {
-	if l.to.virtual {
+	if l.to.virtual || l.l.Rate < 0 { // nothing to say about an unmeasured link
 		return
 	}
 	y2 := l.to.mid()

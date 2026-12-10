@@ -45,6 +45,9 @@ type FlowPart struct {
 // FlowLink is traffic from one service to another.
 type FlowLink struct {
 	From, To string // node IDs
+	// Rate is the traffic per second; Rate < 0 says the link exists (the
+	// application is configured to use that database) but nobody measured it:
+	// it is drawn thin and without a number.
 	Rate     float64
 	Unit     string
 	Severity Severity // colors the line: a link that mostly fails is red

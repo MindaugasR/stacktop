@@ -25,6 +25,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `apache.slowest` | table | Slowest requests of the last 5 minutes (needs %D in LogFormat) | dev |
 | `apache.top` | table | Busiest paths of the last 5 minutes |  |
 | `apache.clients` | table | Busiest client addresses of the last 5 minutes |  |
+| `apache.flow` | flow | This server's part of the traffic map: requests in, how they ended, static files (access log) |  |
 | `apache.access` | logstream | The access log, line by line |  |
 | `apache.errors` | logstream | Apache error log | default, prod, dev, tv |
 
@@ -49,6 +50,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `caddy.slowest` | table | Slowest requests of the last 5 minutes | dev |
 | `caddy.top` | table | Busiest paths of the last 5 minutes |  |
 | `caddy.clients` | table | Busiest client addresses of the last 5 minutes |  |
+| `caddy.flow` | flow | This server's part of the traffic map: requests in, how they ended, static files (access log) |  |
 | `caddy.access` | logstream | The JSON access log, one readable line per request |  |
 | `caddy.errors` | logstream | Caddy runtime log (everything that is not an access record) | default, prod, dev, tv |
 
@@ -148,6 +150,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 |---|---|---|---|
 | `nginx.requests` | table | Latest requests | default, prod, dev, tv |
 | `nginx.traffic` | sparkline | Requests per second | default, prod, dev, tv |
+| `nginx.flow` | flow | This server's part of the traffic map: requests in, how they ended, static files and where the rest is passed on (access log and nginx.conf) |  |
 | `nginx.status` | stat | Status classes and timing over the last minute | default, prod, dev, tv |
 | `nginx.slowest` | table | Slowest requests of the last 5 minutes (needs $request_time) | dev |
 | `nginx.errors` | logstream | nginx error log | default, prod, dev, tv |

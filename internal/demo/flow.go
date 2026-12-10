@@ -13,6 +13,28 @@ import (
 // feeders are the modules that report a part of the map in the demo.
 var feeders = map[string]func(g *gen) module.FlowData{
 	"nginx": flowNginx, "phpfpm": flowPHP, "laravel": flowLaravel, "mysql": flowMySQL, "redis": flowRedis, "rabbitmq": flowRabbit,
+	"apache": flowAs("apache"), "caddy": flowAs("caddy"),
+}
+
+// flowAs is the nginx story told by another web server.
+func flowAs(node string) func(g *gen) module.FlowData {
+	return func(g *gen) module.FlowData {
+		d := flowNginx(g)
+		for i := range d.Nodes {
+			if d.Nodes[i].ID == "nginx" {
+				d.Nodes[i].ID = node
+			}
+		}
+		for i := range d.Links {
+			if d.Links[i].From == "nginx" {
+				d.Links[i].From = node
+			}
+			if d.Links[i].To == "nginx" {
+				d.Links[i].To = node
+			}
+		}
+		return d
+	}
 }
 
 // FlowSpec is the feeder widget of a module, or false if it does not feed the map.

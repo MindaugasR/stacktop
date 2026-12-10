@@ -147,3 +147,23 @@ func TestIncludeDepthLimit(t *testing.T) {
 		t.Errorf("recursion not bounded: %d files", len(l.files))
 	}
 }
+
+func TestExtractUpstreams(t *testing.T) {
+	src := `http {
+  upstream backend { server 10.0.0.5:8080; server 10.0.0.6:8080; }
+  server {
+    location ~ \.php$ { fastcgi_pass unix:/run/php/php8.2-fpm.sock; }
+    location /api/ { proxy_pass http://backend; }
+    location /dyn/ { proxy_pass http://$host; }
+    location /again/ { fastcgi_pass unix:/run/php/php8.2-fpm.sock; }
+  }
+}`
+	got := extract(parse(t, src)).upstreams
+	want := "fastcgi unix:/run/php/php8.2-fpm.sock; proxy http://10.0.0.5:8080"
+	if encodeUpstreams(got) != want {
+		t.Errorf("got %q want %q", encodeUpstreams(got), want)
+	}
+	if d := decodeUpstreams(want); len(d) != 2 || d[1].Kind != "proxy" || d[1].Target != "http://10.0.0.5:8080" {
+		t.Errorf("decode %+v", d)
+	}
+}

@@ -38,7 +38,7 @@ type mod struct {
 func (m *mod) Name() string { return m.inner.Name() }
 func (m *mod) Widgets() []module.WidgetSpec {
 	ws := m.inner.Widgets()
-	if f, ok := flowSpec(m.inner.Name()); ok {
+	if f, ok := flowSpec(m.inner.Name()); ok && !hasWidget(ws, f.ID) {
 		ws = append(append([]module.WidgetSpec(nil), ws...), f)
 	}
 	return ws
@@ -182,4 +182,13 @@ func statusSev(s string) module.Severity {
 		return module.SevWarn
 	}
 	return module.SevNone
+}
+
+func hasWidget(ws []module.WidgetSpec, id string) bool {
+	for _, w := range ws {
+		if w.ID == id {
+			return true
+		}
+	}
+	return false
 }
