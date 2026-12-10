@@ -283,9 +283,21 @@ func (g *gen) snapshots(now time.Time) {
 	g.emit("laravel.schedule", tbl([]string{"COMMAND", "WHEN", "FLAGS", "LAST RAN"},
 		[]string{"queue:prune-batches", "daily", "", "00:00:01"}, []string{"reports:hourly", "hourly", "no overlap", "14:00:02"},
 		[]string{"SyncStock", "every five minutes", "", "14:05:00"}, []string{"backup:run", "daily at 03:00", "one server", "03:00:04"}))
-	g.emit("laravel.migrations", sev(tbl([]string{"MIGRATION", "STATE"},
-		[]string{"2026_12_09_101500_add_status_to_orders_table", "pending"}, []string{"2026_12_10_081200_create_refunds_table", "pending"}),
-		1, func(string) module.Severity { return module.SevWarn }))
+	g.emit("laravel.migrations", sev(tbl([]string{"MIGRATION", "STATE", ">BATCH", "WRITTEN"},
+		[]string{"2026_12_09_101500_add_status_to_orders_table", "pending", "", "2026-12-09"},
+		[]string{"2026_12_10_081200_create_refunds_table", "pending", "", "2026-12-10"},
+		[]string{"2026_11_20_090000_add_index_to_bets_table", "ran", "14", "2026-11-20"},
+		[]string{"2026_11_02_143000_create_job_batches_table", "ran", "13", "2026-11-02"},
+		[]string{"2026_10_15_120000_create_jackpots_table", "ran", "13", "2026-10-15"}),
+		1, func(s string) module.Severity {
+			switch s {
+			case "pending":
+				return module.SevWarn
+			case "ran":
+				return module.SevOK
+			}
+			return module.SevNone
+		}))
 	g.emit("laravel.sessions", stat("active (5m0s)", fmt.Sprintf("%.0f", g.wave(48, 20, 90, 0.2)), "logged in", "31", "guests", "17", "stored", "2840"))
 	g.emit("laravel.batches", tbl([]string{"BATCH", ">DONE", ">FAILED", "STATE", ">STARTED"},
 		[]string{"Import products", "6200/10000 62%", "0", "running", "4m"}, []string{"Send newsletter", "12000/12000 100%", "3", "finished with failures", "2h"},

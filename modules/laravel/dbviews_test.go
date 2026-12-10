@@ -38,8 +38,12 @@ func (f *fakeDB) FailedJobs(context.Context, string, int) (int64, []failedJob, e
 func (f *fakeDB) Telescope(_ context.Context, _, typ string, _ int) ([]teleEntry, error) {
 	return f.entries[typ], nil
 }
-func (f *fakeDB) Migrations(context.Context, string) ([]string, int64, error) {
-	return f.ran, 3, f.err
+func (f *fakeDB) Migrations(context.Context, string) ([]migRow, error) {
+	var out []migRow
+	for i, n := range f.ran {
+		out = append(out, migRow{Name: n, Batch: int64(len(f.ran) - i)})
+	}
+	return out, f.err
 }
 func (f *fakeDB) Sessions(context.Context, string, int64) (sessionStats, error) {
 	return f.sess, f.err
@@ -264,7 +268,7 @@ func TestMigrationsAndSessionsEndToEnd(t *testing.T) {
 		t.Errorf("%+v", kv)
 	}
 	mg, _ := r.get(idMigr)
-	if rows := mg.(module.TableData).Rows; len(rows) != 1 || rows[0][0].Text != "b" || rows[0][1].Severity != module.SevWarn {
+	if rows := mg.(module.TableData).Rows; len(rows) != 2 || rows[0][0].Text != "b" || rows[0][1].Severity != module.SevWarn || rows[1][0].Text != "a" || rows[1][1].Text != "ran" {
 		t.Errorf("%+v", rows)
 	}
 	eventually(t, "pending in app", func() bool {
@@ -331,5 +335,21 @@ func TestFileSessions(t *testing.T) {
 	}
 	if _, _, ok := fileSessions(filepath.Join(dir, "none"), now); ok {
 		t.Error("a missing directory is not a session store")
+	}
+}
+
+func TestMigrationsTable(t *testing.T) {
+	ran := []migRow{{"2024_03_01_000000_add_index", 3}, {"2024_02_01_000000_create_bets_table", 2}, {"2024_01_01_000000_create_users_table", 1}}
+	tb := migrationsTable([]string{"2024_04_01_000000_new_thing"}, ran, 3)
+	r := tb.Rows
+	if len(tb.Columns) != 4 || len(r) != 4 || r[0][1].Text != "pending" || r[0][1].Severity != module.SevWarn || r[0][3].Text != "2024-04-01" ||
+		r[1][1].Text != "ran" || r[1][2].Text != "3" || r[2][2].Text != "2" || r[3][0].Text != "… and 1 older" {
+		t.Errorf("%+v", r)
+	}
+	if migrationDate("not_a_date") != "" || migrationDate("2024_05_06_x") != "2024-05-06" {
+		t.Error("migrationDate")
+	}
+	if tb := migrationsTable(nil, nil, 5); tb.Rows[0][0].Text != "no migrations" {
+		t.Errorf("%+v", tb.Rows)
 	}
 }

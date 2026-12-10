@@ -26,14 +26,19 @@ type appDB interface {
 	FailedJobs(ctx context.Context, table string, limit int) (int64, []failedJob, error)
 	// Telescope returns the newest entries of one type, newest first.
 	Telescope(ctx context.Context, table, typ string, limit int) ([]teleEntry, error)
-	// Migrations lists the migration names the database has run, and the last batch.
-	Migrations(ctx context.Context, table string) ([]string, int64, error)
+	// Migrations lists the migrations the database has run, newest first.
+	Migrations(ctx context.Context, table string) ([]migRow, error)
 	// Sessions counts the rows of the sessions table, those active since the
 	// given unix time, and the distinct logged-in users among them.
 	Sessions(ctx context.Context, table string, since int64) (sessionStats, error)
 	// Batches returns the newest job batches.
 	Batches(ctx context.Context, table string, limit int) ([]batch, error)
 	Close() error
+}
+
+type migRow struct {
+	Name  string
+	Batch int64
 }
 
 type sessionStats struct{ Total, Active, Users int64 }
@@ -180,28 +185,25 @@ func (s *sqlDB) Telescope(ctx context.Context, table, typ string, limit int) ([]
 	return out, rows.Err()
 }
 
-func (s *sqlDB) Migrations(ctx context.Context, table string) ([]string, int64, error) {
+func (s *sqlDB) Migrations(ctx context.Context, table string) ([]migRow, error) {
 	t, err := ident(table)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT migration, batch FROM "+t)
+	rows, err := s.db.QueryContext(ctx, "SELECT migration, batch FROM "+t+" ORDER BY id DESC")
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	defer rows.Close()
-	var names []string
-	var last int64
+	var out []migRow
 	for rows.Next() {
-		var n string
-		var b int64
-		if err := rows.Scan(&n, &b); err != nil {
-			return nil, 0, err
+		var m migRow
+		if err := rows.Scan(&m.Name, &m.Batch); err != nil {
+			return nil, err
 		}
-		names = append(names, n)
-		last = max(last, b)
+		out = append(out, m)
 	}
-	return names, last, rows.Err()
+	return out, rows.Err()
 }
 
 func (s *sqlDB) Sessions(ctx context.Context, table string, since int64) (sessionStats, error) {

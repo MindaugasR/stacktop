@@ -346,9 +346,12 @@ func (p *poller) emitSchedule(pr *project, now time.Time) {
 	p.emit(idSchedule, scheduleTable(pr.tasks, pr.teleSched, pr.hasTele, p.loc, now))
 }
 
-// readMigrations compares database/migrations with the rows of the migrations table.
+// readMigrations compares database/migrations with the rows of the migrations
+// table: pending ones first, then those that ran, newest first. Laravel does
+// not record when a migration ran, only its batch; the date shown is the one
+// in the file name (when the migration was written).
 func (p *poller) readMigrations(ctx context.Context, db appDB, pr *project) {
-	ran, batchNo, err := db.Migrations(ctx, p.cfg.String("migrations_table", "migrations"))
+	ran, err := db.Migrations(ctx, p.cfg.String("migrations_table", "migrations"))
 	if err != nil {
 		pr.pending = -1
 		if noTable(err) {
@@ -358,16 +361,43 @@ func (p *poller) readMigrations(ctx context.Context, db appDB, pr *project) {
 		}
 		return
 	}
-	pending := pendingMigrations(pr.dir, ran)
-	pr.pending, pr.batchNo = len(pending), batchNo
-	tb := module.TableData{Columns: cols("MIGRATION", "STATE")}
+	names := make([]string, len(ran))
+	var last int64
+	for i, r := range ran {
+		names[i] = r.Name
+		last = max(last, r.Batch)
+	}
+	pending := pendingMigrations(pr.dir, names)
+	pr.pending, pr.batchNo = len(pending), last
+	p.emit(idMigr, migrationsTable(pending, ran, max(p.cfg.Int("migrations_limit", 25), 1)))
+}
+
+// migrationsTable lists pending migrations (they run in this order), then the
+// ones that ran, newest first, up to limit rows.
+func migrationsTable(pending []string, ran []migRow, limit int) module.TableData {
+	tb := module.TableData{Columns: cols("MIGRATION", "STATE", ">BATCH", "WRITTEN")}
 	for _, m := range pending {
-		tb.Rows = append(tb.Rows, []module.Cell{cell(m), sevCell("pending", module.SevWarn)})
+		tb.Rows = append(tb.Rows, []module.Cell{cell(m), sevCell("pending", module.SevWarn), cell(""), cell(migrationDate(m))})
 	}
-	if len(pending) == 0 {
-		tb.Rows = [][]module.Cell{{cell(fmt.Sprintf("all %d migrations ran (batch %d)", len(ran), batchNo)), cell("")}}
+	for i, r := range ran {
+		if len(tb.Rows) >= limit {
+			tb.Rows = append(tb.Rows, []module.Cell{cell(fmt.Sprintf("… and %d older", len(ran)-i)), cell(""), cell(""), cell("")})
+			break
+		}
+		tb.Rows = append(tb.Rows, []module.Cell{cell(r.Name), sevCell("ran", module.SevOK), cell(strconv.FormatInt(r.Batch, 10)), cell(migrationDate(r.Name))})
 	}
-	p.emit(idMigr, tb)
+	if len(tb.Rows) == 0 {
+		tb.Rows = [][]module.Cell{{cell("no migrations"), cell(""), cell(""), cell("")}}
+	}
+	return tb
+}
+
+// migrationDate is the YYYY-MM-DD at the start of a migration's name.
+func migrationDate(name string) string {
+	if len(name) >= 10 && name[4] == '_' && name[7] == '_' {
+		return name[:4] + "-" + name[5:7] + "-" + name[8:10]
+	}
+	return ""
 }
 
 // pendingMigrations lists the files in database/migrations the database has not run.
