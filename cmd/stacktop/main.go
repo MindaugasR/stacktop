@@ -39,6 +39,7 @@ Commands:
   (none)    start the dashboard
   demo      the dashboard with made-up data, to look around without a server
   doctor    print what was detected, which config loaded and which files are readable
+  diag      check every probe of the detected services against the live service and say why one fails
   version   print the version
   help      this text
 
@@ -100,6 +101,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "doctor":
 		return doctor(stdout, *cfgPath, *preset)
+	case "diag":
+		return diag(stdout, *cfgPath, *preset)
 	case "version":
 		fmt.Fprintf(stdout, "stacktop %s\n", version)
 		return 0
