@@ -3,6 +3,8 @@ package laravel
 import (
 	"context"
 	"errors"
+
+	gosql "github.com/go-sql-driver/mysql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +25,7 @@ type fakeDB struct {
 	ran     []string
 	sess    sessionStats
 	batches []batch
+	err     error // returned by the table reads
 }
 
 func (f *fakeDB) HasTable(_ context.Context, n string) (bool, error) { return f.tables[n], nil }
@@ -30,16 +33,18 @@ func (f *fakeDB) JobQueues(context.Context, string, time.Time) ([]queueInfo, err
 	return f.queues, nil
 }
 func (f *fakeDB) FailedJobs(context.Context, string, int) (int64, []failedJob, error) {
-	return f.total, f.failed, nil
+	return f.total, f.failed, f.err
 }
 func (f *fakeDB) Telescope(_ context.Context, _, typ string, _ int) ([]teleEntry, error) {
 	return f.entries[typ], nil
 }
-func (f *fakeDB) Migrations(context.Context, string) ([]string, int64, error) { return f.ran, 3, nil }
-func (f *fakeDB) Sessions(context.Context, string, int64) (sessionStats, error) {
-	return f.sess, nil
+func (f *fakeDB) Migrations(context.Context, string) ([]string, int64, error) {
+	return f.ran, 3, f.err
 }
-func (f *fakeDB) Batches(context.Context, string, int) ([]batch, error) { return f.batches, nil }
+func (f *fakeDB) Sessions(context.Context, string, int64) (sessionStats, error) {
+	return f.sess, f.err
+}
+func (f *fakeDB) Batches(context.Context, string, int) ([]batch, error) { return f.batches, f.err }
 func (f *fakeDB) Close() error                                          { f.closed = true; return nil }
 
 func TestDBDSN(t *testing.T) {
@@ -275,4 +280,56 @@ func TestMigrationsAndSessionsEndToEnd(t *testing.T) {
 		}
 		return false
 	})
+}
+
+func TestMissingTablesAreExplainedNotReportedAsErrors(t *testing.T) {
+	fake := &fakeDB{tables: map[string]bool{}, err: &gosql.MySQLError{Number: 1146, Message: "Table 'shop.x' doesn't exist"}}
+	if !noTable(fake.err) || noTable(errors.New("boom")) {
+		t.Fatal("noTable")
+	}
+	old := openDB
+	openDB = func(string) (appDB, error) { return fake, nil }
+	defer func() { openDB = old }()
+	dir := fakeProject(t, "APP_NAME=Shop\nSESSION_DRIVER=database\nDB_CONNECTION=mysql\nDB_DATABASE=shop\n")
+	svc := services.New(services.Options{})
+	defer svc.Close()
+	r := newRec()
+	m := New()
+	if err := m.Start(context.Background(), module.Runtime{Config: module.Config{"path": dir, "interval": "1s", "db_interval": "1s"},
+		Widgets: []string{idFailed, idBatches, idMigr, idSessions}, Emit: r, Services: svc, Log: module.NopLogger{}}); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+	for _, id := range []string{idFailed, idBatches, idMigr, idSessions} {
+		eventually(t, id, func() bool { _, n := r.get(id); return n > 0 })
+		d, _ := r.get(id)
+		var txt string
+		switch v := d.(type) {
+		case module.TableData:
+			txt = v.Rows[0][0].Text
+		case module.StatData:
+			txt = v.Items[0].Value
+		}
+		if strings.Contains(txt, "1146") || strings.Contains(txt, "doesn't exist") || txt == "" {
+			t.Errorf("%s shows a raw database error: %q", id, txt)
+		}
+	}
+}
+
+func TestFileSessions(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	for n, age := range map[string]time.Duration{"a": time.Minute, "b": 2 * time.Minute, "c": time.Hour} {
+		p := filepath.Join(dir, n)
+		_ = os.WriteFile(p, []byte("x"), 0o600)
+		_ = os.Chtimes(p, now.Add(-age), now.Add(-age))
+	}
+	_ = os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*"), 0o600)
+	active, total, ok := fileSessions(dir, now.Add(-5*time.Minute))
+	if !ok || active != 2 || total != 3 {
+		t.Errorf("%d %d %v", active, total, ok)
+	}
+	if _, _, ok := fileSessions(filepath.Join(dir, "none"), now); ok {
+		t.Error("a missing directory is not a session store")
+	}
 }

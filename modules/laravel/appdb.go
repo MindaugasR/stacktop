@@ -78,6 +78,13 @@ func (s *sqlDB) Close() error { return s.db.Close() }
 
 var identRe = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 
+// noTable reports MySQL's "table doesn't exist" (error 1146): the app simply
+// does not use that feature, which is not a failure.
+func noTable(err error) bool {
+	var me *gosql.MySQLError
+	return errors.As(err, &me) && me.Number == 1146
+}
+
 // ident checks a table name taken from the configuration.
 func ident(name string) (string, error) {
 	if !identRe.MatchString(name) {

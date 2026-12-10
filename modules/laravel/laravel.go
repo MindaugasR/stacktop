@@ -656,6 +656,9 @@ func (p *poller) emitQueueRows(qs []queueInfo, haveWorkers bool) {
 	var ready int64
 	tb := module.TableData{Columns: []module.Column{{Title: "QUEUE"}, {Title: "READY", Align: module.AlignRight},
 		{Title: "DELAYED", Align: module.AlignRight}, {Title: "RESERVED", Align: module.AlignRight}}}
+	if len(qs) == 0 {
+		tb.Rows = [][]module.Cell{{{Text: "no queues yet (a queue shows up once a job has been pushed to it)"}, {}, {}, {}}}
+	}
 	sort.SliceStable(qs, func(i, j int) bool { return qs[i].Ready > qs[j].Ready })
 	for _, q := range qs {
 		ready += q.Ready
