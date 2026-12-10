@@ -38,6 +38,7 @@ Copy an example, change what you like:
 | [`laravel-dev.yaml`](examples/laravel-dev.yaml) | your own machine while developing |
 | [`mysql-in-docker.yaml`](examples/mysql-in-docker.yaml) | MySQL in a container |
 | [`nginx-in-docker.yaml`](examples/nginx-in-docker.yaml) | nginx in a container |
+| [`laravel.yaml`](examples/laravel.yaml) | a Laravel project: log, exceptions, queues, workers, schedule, failed jobs, migrations, sessions, Telescope |
 | [`redis-in-docker.yaml`](examples/redis-in-docker.yaml) | Redis in a container or elsewhere |
 | [`apache-in-docker.yaml`](examples/apache-in-docker.yaml) | Apache httpd in a container |
 | [`caddy.yaml`](examples/caddy.yaml) | Caddy: admin API, metrics and JSON logs |
@@ -59,7 +60,7 @@ Copy an example, change what you like:
 - [Zoom views](docs/zoom-views.md): a screen of your own behind `enter`
 - [Troubleshooting](docs/troubleshooting.md)
 - Modules: [system](docs/modules/system.md), [logs](docs/modules/logs.md),
-  [nginx](docs/modules/nginx.md), [apache](docs/modules/apache.md), [caddy](docs/modules/caddy.md),
+  [nginx](docs/modules/nginx.md), [laravel](docs/modules/laravel.md), [apache](docs/modules/apache.md), [caddy](docs/modules/caddy.md),
   [phpfpm](docs/modules/phpfpm.md), [mysql](docs/modules/mysql.md), [redis](docs/modules/redis.md),
   [rabbitmq](docs/modules/rabbitmq.md), [kafka](docs/modules/kafka.md),
   [supervisor](docs/modules/supervisor.md), [docker](docs/modules/docker.md), [systemd](docs/modules/systemd.md)

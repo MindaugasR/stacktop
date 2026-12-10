@@ -3,6 +3,7 @@ package demo
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/MindaugasR/stacktop/pkg/module"
@@ -58,6 +59,10 @@ func (g *gen) points(time.Time) {
 	g.spark("kafka.out", fmt.Sprintf("%.1f msg/s", kOut), kOut, "msg/s")
 	kLag := g.wave(1800, 900, 55, 0)
 	g.spark("kafka.lagtotal", fmt.Sprintf("%.0f messages", kLag), kLag, "msgs")
+	lqe := g.wave(3, 2, 33, 0)
+	g.spark("laravel.errors", fmt.Sprintf("%.0f errors/min", lqe), lqe, "err/min")
+	lqj := g.wave(240, 180, 49, 0.2)
+	g.spark("laravel.queue", fmt.Sprintf("%.0f ready", lqj), lqj, "jobs")
 	q := g.wave(1850, 900, 45, 0.5)
 	g.spark("mysql.qps", fmt.Sprintf("%.0f queries/s", q), q, "q/s")
 	th := g.wave(4, 3, 30, 0)
@@ -224,6 +229,70 @@ func (g *gen) snapshots(now time.Time) {
 		[]string{"billing", "orders", "0", "1534802", "1536302", "1500"}, []string{"search-indexer", "events", "7", "3842011", "3842290", "279"},
 		[]string{"search-indexer", "events", "9", "3841120", "3841177", "57"}, []string{"mailer", "emails", "0", "137402", "137406", "4"}))
 
+	g.emit("laravel.app", stat("app", "Shop", "env", "production", "debug", "off", "url", "https://shop.example.com", "laravel", "11.31.0 (horizon, livewire, sanctum)",
+		"database", "mysql @ db:3306/shop", "failed jobs", "3", "migrations", "2 pending", "scheduler", "4 tasks, run by schedule:work", "queue", "redis", "cache", "redis", "session", "redis", "log", "daily", "cached", "config, routes, events",
+		"workers", "horizon ×1, queue:work --queue=emails ×2, schedule:work ×1"))
+	g.emit("laravel.levels", stat("error", "7", "warning", "31", "info", "412", "critical", "1"))
+	g.emit("laravel.exceptions", sev(tbl([]string{"LEVEL", ">COUNT", ">LAST", "WHAT"},
+		[]string{"error", "4", "2m", "UniqueConstraintViolationException: SQLSTATE[23000]: Duplicate entry '?' for key 'users_email_unique' at app/Models/User.php:88"},
+		[]string{"error", "2", "9m", "ConnectException: cURL error 28: Operation timed out at vendor/guzzlehttp/guzzle/src/Handler/CurlFactory.php:210"},
+		[]string{"critical", "1", "14m", "Payment gateway down"},
+		[]string{"warning", "27", "1m", "Cache miss storm for products:{n}"}), 0, func(s string) module.Severity {
+		switch s {
+		case "error", "critical":
+			return module.SevError
+		}
+		return module.SevWarn
+	}))
+	g.emit("laravel.queues", tbl([]string{"QUEUE", ">READY", ">DELAYED", ">RESERVED"},
+		[]string{"emails", "1840", "12", "4"}, []string{"default", "212", "0", "6"}, []string{"reports", "3", "40", "1"}))
+	g.emit("laravel.workers", tbl([]string{"PROCESS", ">COUNT", ">MEMORY"},
+		[]string{"horizon", "1", "62.1 MiB"}, []string{"queue:work --queue=emails", "2", "98.4 MiB"}, []string{"schedule:work", "1", "46.0 MiB"}))
+
+	g.emit("laravel.failed", sev(tbl([]string{"FAILED", "QUEUE", "JOB", "ERROR"},
+		[]string{"14:02:11", "emails", "SendInvoice", "Swift_TransportException: Connection could not be established with host smtp.example.com:587"},
+		[]string{"13:48:40", "default", "SyncStock", "GuzzleHttp\\Exception\\ConnectException: cURL error 28: Operation timed out"},
+		[]string{"11:15:03", "reports", "BuildMonthlyReport", "Illuminate\\Queue\\MaxAttemptsExceededException: App\\Jobs\\BuildMonthlyReport has been attempted too many times."}),
+		3, func(string) module.Severity { return module.SevError }))
+	g.emit("laravel.requests", sev(tbl([]string{"TIME", "METHOD", "URI", ">STATUS", ">MS"},
+		[]string{"14:05:52", "GET", "/api/products?page=3", "200", "41"}, []string{"14:05:51", "POST", "/api/cart/items", "201", "88"},
+		[]string{"14:05:49", "GET", "/api/orders/8123", "200", "212"}, []string{"14:05:44", "POST", "/api/checkout", "500", "1840"},
+		[]string{"14:05:40", "GET", "/api/products/9999", "404", "17"}, []string{"14:05:38", "GET", "/", "200", "63"}),
+		3, func(s string) module.Severity {
+			switch {
+			case strings.HasPrefix(s, "5"):
+				return module.SevError
+			case strings.HasPrefix(s, "4"):
+				return module.SevWarn
+			}
+			return module.SevNone
+		}))
+	g.emit("laravel.queries", tbl([]string{">TOTAL ms", ">COUNT", ">MAX ms", "SQL"},
+		[]string{"8420", "212", "310", "select * from `orders` where `user_id` = ? order by `created_at` desc"},
+		[]string{"3150", "64", "1210", "select `products`.*, count(`reviews`.`id`) as `reviews_count` from `products` left join `reviews` on ..."},
+		[]string{"980", "400", "12", "select * from `settings` where `key` = ? limit 1"}))
+	g.emit("laravel.jobs", sev(tbl([]string{"TIME", "STATUS", "QUEUE", "JOB"},
+		[]string{"14:05:50", "processed", "emails", "SendInvoice"}, []string{"14:05:47", "processed", "default", "SyncStock"},
+		[]string{"14:05:31", "failed", "reports", "BuildMonthlyReport"}, []string{"14:05:20", "pending", "emails", "SendWelcomeMail"}),
+		1, func(s string) module.Severity {
+			if s == "failed" {
+				return module.SevError
+			}
+			return module.SevNone
+		}))
+	g.emit("laravel.schedule", tbl([]string{"COMMAND", "WHEN", "FLAGS", "LAST RAN"},
+		[]string{"queue:prune-batches", "daily", "", "00:00:01"}, []string{"reports:hourly", "hourly", "no overlap", "14:00:02"},
+		[]string{"SyncStock", "every five minutes", "", "14:05:00"}, []string{"backup:run", "daily at 03:00", "one server", "03:00:04"}))
+	g.emit("laravel.migrations", sev(tbl([]string{"MIGRATION", "STATE"},
+		[]string{"2026_12_09_101500_add_status_to_orders_table", "pending"}, []string{"2026_12_10_081200_create_refunds_table", "pending"}),
+		1, func(string) module.Severity { return module.SevWarn }))
+	g.emit("laravel.sessions", stat("active (5m0s)", fmt.Sprintf("%.0f", g.wave(48, 20, 90, 0.2)), "logged in", "31", "guests", "17", "stored", "2840"))
+	g.emit("laravel.batches", tbl([]string{"BATCH", ">DONE", ">FAILED", "STATE", ">STARTED"},
+		[]string{"Import products", "6200/10000 62%", "0", "running", "4m"}, []string{"Send newsletter", "12000/12000 100%", "3", "finished with failures", "2h"},
+		[]string{"Rebuild search index", "800/5000 16%", "0", "cancelled", "1d"}))
+	g.emit("laravel.mail", tbl([]string{"TIME", "TO", "SUBJECT", "MAILABLE"},
+		[]string{"14:04:12", "anna@example.com", "Your invoice #8123", "InvoiceMail"}, []string{"13:51:40", "tom@example.com", "Welcome to Shop", "WelcomeMail"}))
+
 	g.emit("mysql.stats", stat("queries/s", fmt.Sprintf("%.0f", g.wave(1850, 900, 45, 0.5)), "threads", "9 (4 running)",
 		"connections", "47 / 500", "slow queries", "312", "table cache", "98% hit"))
 	g.emit("mysql.queries", tbl([]string{">ID", "USER", "DB", ">TIME", "STATE", "QUERY"},
@@ -355,6 +424,7 @@ func (g *gen) logs(t time.Time) {
 		"[2026-12-09 10:14:02][4812] Processing: App\\Jobs\\SendInvoice", "[2026-12-09 10:14:02][4812] Processed:  App\\Jobs\\SendInvoice", "Running scheduled command: inspire"}))
 	line("supervisor.events", "supervisord", module.LevelInfo, g.pick([]string{"success: horizon entered RUNNING state, process has stayed up for > than 1 seconds (startsecs)", "exited: queue-worker_00 (exit status 0; expected)", "spawned: 'queue-worker_00' with pid 2231"}))
 	line("rabbitmq.log", "rabbitmq", module.LevelInfo, g.pick([]string{"accepting AMQP connection 10.0.0.5:51120 -> 10.0.0.2:5672", "connection 10.0.0.9:44018 -> 10.0.0.2:5672 (app-web-1): user 'shop' authenticated and granted access to vhost '/'", "closing AMQP connection 10.0.0.9:44018 -> 10.0.0.2:5672 (app-web-1)"}))
+	line("laravel.log", "laravel.production", module.LevelInfo, g.pick([]string{"Order 8123 paid", "Queued App\\Jobs\\SendInvoice", "Cache cleared for products:42", "User 412 logged in"}))
 	line("phpfpm.access", "www", module.LevelInfo, g.pick([]string{"GET /products/42 200 41ms 6M", "POST /api/orders 201 96ms 8M", "GET /api/cart 200 22ms 4M"}))
 	line("logs.stream", g.pick([]string{"laravel.log", "syslog", "nginx.error"}), module.LevelInfo,
 		g.pick([]string{"local.INFO: order 8123 paid", "Started Session 412 of User deploy.", "queue: processed App\\Jobs\\SendInvoice in 212ms", "cron: (www-data) CMD (php artisan schedule:run)"}))
@@ -376,6 +446,7 @@ func (g *gen) rare(t time.Time) {
 	line("nginx.errors", "nginx.error", module.LevelError, "connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.7, request: \"GET /api/orders/812 HTTP/1.1\"")
 	line("apache.errors", "apache.error", module.LevelError, "[proxy_fcgi:error] [pid 2210] [client 203.0.113.7:51214] AH01071: Got error 'Primary script unknown'")
 	line("caddy.errors", "caddy.error", module.LevelError, `http.log.error.log0: dial tcp 127.0.0.1:9000: connect: connection refused host="api.example.com" status=502`)
+	line("laravel.log", "laravel.production", module.LevelError, "UniqueConstraintViolationException: SQLSTATE[23000]: Duplicate entry 'a@b.c' for key 'users_email_unique' at app/Models/User.php:88  (+23 trace lines)")
 	line("phpfpm.slow", "www", module.LevelWarn, "[pool www] pid 3341 script_filename = /var/www/shop/public/index.php  app.php:88 App\\Report->build()")
 	line("mysql.errors", "mysql", module.LevelWarn, "[Warning] Aborted connection 88102 to db: 'shop' user: 'shop' host: '10.0.0.9' (Got timeout reading communication packets)")
 	line("phpfpm.errors", "php-fpm", module.LevelError, "PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted in /var/www/shop/app/Report.php on line 212")

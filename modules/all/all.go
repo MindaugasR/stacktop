@@ -6,6 +6,7 @@ import (
 	_ "github.com/MindaugasR/stacktop/modules/caddy"
 	_ "github.com/MindaugasR/stacktop/modules/docker"
 	_ "github.com/MindaugasR/stacktop/modules/kafka"
+	_ "github.com/MindaugasR/stacktop/modules/laravel"
 	_ "github.com/MindaugasR/stacktop/modules/logs"
 	_ "github.com/MindaugasR/stacktop/modules/mysql"
 	_ "github.com/MindaugasR/stacktop/modules/nginx"

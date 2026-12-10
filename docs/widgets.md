@@ -74,6 +74,28 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `kafka.out` | sparkline | Offsets committed per second by all groups (an estimate of the consume rate) |  |
 | `kafka.lagtotal` | sparkline | Messages waiting for consumer groups, over time | default, prod, dev, tv |
 
+## laravel
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `laravel.app` | stat | The app: environment, debug flag, version, packages, maintenance mode, queue and cache drivers, workers | default, dev, prod, tv |
+| `laravel.log` | logstream | storage/logs: one line per entry, stack traces folded, exception class and location in front | default, dev, prod, tv |
+| `laravel.exceptions` | table | Errors and warnings of the last hour grouped by message (ids and numbers folded), most frequent first | dev, prod |
+| `laravel.levels` | stat | Entries per level over the last hour |  |
+| `laravel.errors` | sparkline | Entries of level error or worse in the last minute | dev, prod |
+| `laravel.queues` | table | Redis queues: ready, delayed and reserved jobs (QUEUE_CONNECTION=redis) | dev, prod |
+| `laravel.queue` | sparkline | Ready jobs in all queues over time |  |
+| `laravel.workers` | table | Running artisan queue:work, horizon, schedule:work, octane, reverb ... processes of this project | dev, prod |
+| `laravel.failed` | table | The newest rows of the failed_jobs table: job, queue and the first line of the exception | dev, prod |
+| `laravel.requests` | table | Laravel Telescope: the newest requests with method, URI, status and duration | dev |
+| `laravel.queries` | table | Laravel Telescope: the newest queries folded by statement, most total time first | dev |
+| `laravel.jobs` | table | Laravel Telescope: the newest queued jobs with their status | dev |
+| `laravel.schedule` | table | The scheduled tasks read from app/Console/Kernel.php and routes/console.php; with Telescope also when each ran last | dev, prod |
+| `laravel.migrations` | table | Migration files not yet run (database/migrations against the migrations table) | dev |
+| `laravel.sessions` | stat | Active sessions, logged-in users and guests (SESSION_DRIVER=database) |  |
+| `laravel.batches` | table | The newest job batches: progress, failures and state |  |
+| `laravel.mail` | table | Laravel Telescope: the newest mails sent |  |
+
 ## logs
 
 | Widget | Type | Shows | In presets |
