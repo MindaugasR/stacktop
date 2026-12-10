@@ -38,7 +38,7 @@ Copy an example, change what you like:
 | [`laravel-dev.yaml`](examples/laravel-dev.yaml) | your own machine while developing |
 | [`mysql-in-docker.yaml`](examples/mysql-in-docker.yaml) | MySQL in a container |
 | [`nginx-in-docker.yaml`](examples/nginx-in-docker.yaml) | nginx in a container |
-| [`laravel.yaml`](examples/laravel.yaml) | a Laravel project: log, exceptions, queue, workers |
+| [`laravel.yaml`](examples/laravel.yaml) | a Laravel project: log, exceptions, queues, workers, schedule, failed jobs, migrations, sessions, Telescope |
 | [`redis-in-docker.yaml`](examples/redis-in-docker.yaml) | Redis in a container or elsewhere |
 | [`apache-in-docker.yaml`](examples/apache-in-docker.yaml) | Apache httpd in a container |
 | [`caddy.yaml`](examples/caddy.yaml) | Caddy: admin API, metrics and JSON logs |
