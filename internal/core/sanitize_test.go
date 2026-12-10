@@ -19,6 +19,10 @@ func TestCleanText(t *testing.T) {
 	if got := cleanText(bin); !strings.HasPrefix(got, "\u2039binary data") {
 		t.Errorf("%q", got)
 	}
+	mixed := "e7Y\xd1\xff3\xfe\xfe\\u0012W!\\\"\x91(1&4\xaa\\u0003_\xe2^<:\xf0x\xb1\\u0000Tz^\\u000e\x00S\\u0011"
+	if got := cleanText(mixed); !strings.HasPrefix(got, "\u2039binary data") {
+		t.Errorf("%q", got)
+	}
 	if got := cleanText("one bad \xff byte in a long enough ordinary line of text"); strings.Contains(got, "binary") || !strings.Contains(got, "\ufffd") {
 		t.Errorf("%q", got)
 	}

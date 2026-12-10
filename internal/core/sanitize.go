@@ -10,8 +10,8 @@ import (
 // cleanText makes a log line safe to draw. Binary bytes (a gzip body some
 // application wrote into its log) would otherwise print as garbage, and
 // control characters can move the cursor or recolour the terminal.
-// Invalid UTF-8 and control characters become U+FFFD; a line that is mostly
-// such bytes is replaced by a short note.
+// Invalid UTF-8 and control characters become U+FFFD; a line where an eighth or
+// more is such bytes is replaced by a short note.
 func cleanText(s string) string {
 	clean := true
 	for i := 0; i < len(s); i++ {
@@ -39,7 +39,7 @@ func cleanText(s string) string {
 		}
 		s = s[n:]
 	}
-	if total >= 8 && bad*4 > total { // more than a quarter garbage
+	if total >= 8 && bad >= 3 && bad*8 > total { // an eighth of the line is garbage: it is binary, not text
 		return "\u2039binary data, " + strconv.Itoa(total) + " bytes\u203a"
 	}
 	return b.String()
