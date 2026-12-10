@@ -185,6 +185,7 @@ func runApp(cfgPath, preset string, tv, demoMode bool) error {
 		TV:       cfg.TV.Enabled,
 		Rotate:   cfg.TV.Rotate,
 		MaxFPS:   cfg.UI.MaxFPS,
+		NoMouse:  cfg.UI.Mouse != nil && !*cfg.UI.Mouse,
 		Modules:  moduleOrder(reg),
 		Header:   header,
 		Warnings: lay.Warnings,

@@ -145,6 +145,13 @@ func access(path string) string {
 		_ = c.Close()
 		return "[socket, connectable]"
 	}
+	if st, err := os.Stat(path); err == nil && !st.Mode().IsRegular() && !st.IsDir() {
+		to, _ := os.Readlink(path)
+		if to != "" {
+			to = " -> " + to
+		}
+		return "[not a regular file" + to + ": a pipe or device cannot be tailed; in a container point the log at a real file]"
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		switch {

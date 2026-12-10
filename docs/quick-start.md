@@ -23,6 +23,7 @@ The dashboard on made-up data, so you can try every key before pointing it at a 
 | `/` | filter the focused panel: `/timeout` or `/re:5\d\d` |
 | `:` | commands: `:modules`, `:mysql`, `:preset prod`, `:theme light`, `:interval mysql 5s` |
 | `p` | pause the screen to read it |
+| wheel, `↑` `↓`, `pgup` `pgdn`, `home` `end` | scroll a log panel back. It stops moving while you read (new lines wait); `end` or scrolling to the bottom follows again |
 | `?` | help, and which modules run |
 
 ## 3. Run it for real

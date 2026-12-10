@@ -28,7 +28,10 @@ Logs are usually readable by the `adm` group:
 The default `combined` log format has no timing. Add `$request_time` to `log_format`
 ([nginx](modules/nginx.md)).
 
-## nginx in Docker shows nothing
+## nginx in Docker or Kubernetes shows nothing ("waiting for data")
+
+`stacktop doctor` says `not a regular file -> /dev/stdout` when this is the case: the image links
+`/var/log/nginx/access.log` to the container's stdout, and stacktop cannot read another process's stdout.
 
 The official image writes its logs to stdout, which cannot be read. Mount a folder for
 `/var/log/nginx` and point `modules.nginx.access_log` at it:

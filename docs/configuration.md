@@ -37,6 +37,7 @@ theme: dark         # dark | light | tv      (default: dark)
 
 ui:
   max_fps: 4        # redraw rate limit, 1..30 (default: 4)
+  mouse: true       # wheel scrolling of logs (default: true); false leaves the mouse to the terminal
 
 tv:
   enabled: false    # same as --tv: wall-screen mode, see below
@@ -52,6 +53,7 @@ modules: {}         # per-module settings, see below
 | `preset` | starting layout, see [Presets](#presets). Same as `--preset` |
 | `theme` | colours. `:theme dark\|light\|tv\|plain` switches it while running |
 | `ui.max_fps` | how often the screen may redraw. Higher costs CPU, lower makes it feel sluggish |
+| `ui.mouse` | the mouse wheel scrolls log panels. While it is on, selecting text in the terminal needs `shift` held down; set `false` to get plain terminal selection back |
 | `pages` | the screens of your dashboard |
 | `zoom` | what `enter` opens on a widget or module, see [zoom views](zoom-views.md) |
 | `modules` | settings for each module |

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -213,5 +214,14 @@ func TestSlowSubscriberDoesNotBlock(t *testing.T) {
 	}
 	if len(slow) > 1 {
 		t.Errorf("slow buffer overfilled: %d", len(slow))
+	}
+}
+
+func TestTailRefusesNonRegularFile(t *testing.T) {
+	tr := NewTailer(&FakeClock{T: time.Now()})
+	defer tr.Close()
+	_, err := tr.Tail(context.Background(), "/dev/null", module.TailOptions{})
+	if !errors.Is(err, ErrNotRegular) {
+		t.Errorf("err = %v", err)
 	}
 }
