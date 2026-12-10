@@ -119,6 +119,7 @@ modules:
 |---|---|---|
 | `system` | `disk_path`, `intervals.{cpu,memory,disk,network,processes}` | [system](modules/system.md) |
 | `nginx` | `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold` | [nginx](modules/nginx.md) |
+| `litespeed` | `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold` | [litespeed](modules/litespeed.md) |
 | `apache` | `status_url`, `username`, `password`, `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold`, `interval` | [apache](modules/apache.md) |
 | `caddy` | `admin`, `interval`, `access_log`, `error_log`, `ignore_paths`, `slow_threshold` | [caddy](modules/caddy.md) |
 | `laravel` | `path`, `paths`, `env_file`, `log_file`, `timezone`, `window`, `exceptions_limit`, `exceptions_level`, `interval`, `queue_connection`, `queues`, `queue_limit`, `redis_addr`, `redis_password`, `redis_prefix`, `redis_db`, `db_interval`, `db_username`, `db_password`, `db_host`, `db_port`, `db_socket`, `db_database`, `jobs_table`, `failed_table`, `failed_limit`, `telescope_table`, `telescope_limit`, `migrations_table`, `migrations_limit`, `session_table`, `session_active`, `batches_table`, `batches_limit` | [laravel](modules/laravel.md) |

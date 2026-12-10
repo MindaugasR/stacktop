@@ -4,6 +4,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/MindaugasR/stacktop/internal/webflow"
 	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
@@ -16,6 +17,7 @@ type confInfo struct {
 	status     bool // a `SetHandler server-status` was seen
 	statusPath string
 	listen     []string
+	upstreams  []webflow.Upstream // where requests are passed on to (mod_proxy, mod_proxy_fcgi)
 }
 
 type customLog struct{ path, format string }
@@ -112,7 +114,20 @@ func loadConf(env module.DetectEnv, file string) (*confInfo, error) {
 				}
 			case "</location>":
 				location = ""
+			case "proxypass", "proxypassmatch":
+				// ProxyPass [path] url [options]; "!" excludes a path from proxying
+				for _, a := range f[1:] {
+					if u, ok := webflow.FromURL(a); ok {
+						c.upstreams = append(c.upstreams, u)
+						break
+					}
+				}
 			case "sethandler":
+				if len(f) > 1 && strings.HasPrefix(f[1], "proxy:") {
+					if u, ok := webflow.FromURL(f[1]); ok {
+						c.upstreams = append(c.upstreams, u)
+					}
+				}
 				if len(f) > 1 && f[1] == "server-status" {
 					c.status = true
 					if location != "" && c.statusPath == "" {

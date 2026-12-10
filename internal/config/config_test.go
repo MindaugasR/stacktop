@@ -20,7 +20,7 @@ func TestLoadDefaultPreset(t *testing.T) {
 	if c.Preset != "default" || c.Theme != "dark" || c.UI.MaxFPS != 4 {
 		t.Errorf("%+v", c)
 	}
-	if len(c.Pages) != 2 || c.Pages[0].Name != "overview" || c.PagesFromUser {
+	if len(c.Pages) != 3 || c.Pages[0].Name != "overview" || c.PagesFromUser {
 		t.Errorf("pages %+v fromUser=%v", c.Pages, c.PagesFromUser)
 	}
 	if c.Module("system").Sub("intervals").Duration("cpu", 0) != time.Second {

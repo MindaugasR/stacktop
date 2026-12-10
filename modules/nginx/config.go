@@ -324,27 +324,6 @@ func resolveGroup(target string, groups map[string]string) string {
 	return target
 }
 
-// encodeUpstreams / decodeUpstreams carry the upstreams through Detection.Details.
-func encodeUpstreams(us []webflow.Upstream) string {
-	parts := make([]string, 0, len(us))
-	for _, u := range us {
-		parts = append(parts, u.Kind+" "+u.Target)
-	}
-	return strings.Join(parts, "; ")
-}
-
-func decodeUpstreams(s string) []webflow.Upstream {
-	var out []webflow.Upstream
-	for _, p := range strings.Split(s, "; ") {
-		if kind, target, ok := strings.Cut(strings.TrimSpace(p), " "); ok && target != "" {
-			out = append(out, webflow.Upstream{Kind: kind, Target: target})
-		}
-	}
-	return out
-}
-
-// pickAccess chooses the access log to follow: the least nested one, first in
-// file order (usually the http-level default, else the first server).
 func (c nginxConfig) pickAccess() (accessLog, bool) {
 	best, found := accessLog{}, false
 	for _, a := range c.access {

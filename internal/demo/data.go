@@ -29,6 +29,7 @@ func (g *gen) points(time.Time) {
 	ac := g.wave(14, 8, 55, 0)
 	g.spark("apache.cpu", fmt.Sprintf("%.1f%%", ac), ac, "%")
 	g.webPoints("caddy", 52, 24)
+	g.webPoints("litespeed", 44, 20)
 	cr := g.wave(52, 24, 43, 0.9)
 	g.spark("caddy.rate", fmt.Sprintf("%.1f req/s", cr), cr, "req/s")
 	cf := g.wave(5, 3, 36, 0.4)
@@ -186,6 +187,7 @@ func (g *gen) snapshots(now time.Time) {
 		return module.SevNone
 	}))
 	g.webSnapshots("caddy", now)
+	g.webSnapshots("litespeed", now)
 
 	g.emit("supervisor.stats", stat("version", "4.2.5", "state", "RUNNING", "pid", "812", "running", "5", "backoff", "1", "fatal", "1", "restarts seen", "3"))
 	g.emit("supervisor.health", module.GaugeData{Label: "5 / 7 running", Value: 5, Max: 7, Severity: module.SevWarn})
@@ -490,6 +492,9 @@ func (g *gen) logs(t time.Time) {
 		`10.0.0.5 - - [09/Dec/2026:10:14:02 +0000] "GET /products/42 HTTP/1.1" 200 5120`,
 		`10.0.0.9 - - [09/Dec/2026:10:14:03 +0000] "POST /api/orders HTTP/1.1" 201 312`,
 		`203.0.113.7 - - [09/Dec/2026:10:14:03 +0000] "GET /api/cart HTTP/1.1" 200 884`}))
+	line("litespeed.access", "litespeed.access", module.LevelInfo, g.pick([]string{
+		`10.0.0.5 - - [09/Dec/2026:10:14:02 +0000] "GET /shop/products HTTP/1.1" 200 6144`,
+		`203.0.113.7 - - [09/Dec/2026:10:14:03 +0000] "GET /wp-login.php HTTP/1.1" 200 1820`}))
 	line("caddy.access", "caddy.access", module.LevelInfo, g.pick([]string{
 		"10.0.0.5 GET shop.example.com/products/42 200 5.0 KiB 12ms",
 		"10.0.0.9 POST api.example.com/api/orders 201 312 B 96ms",
@@ -519,6 +524,7 @@ func (g *gen) rare(t time.Time) {
 	line("mysql.slow", "shop", module.LevelWarn, "  4.8s  rows 612000/140  SELECT o.id, SUM(i.qty * i.price) FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.created_at > ? GROUP BY o.id")
 	line("nginx.errors", "nginx.error", module.LevelError, "connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.7, request: \"GET /api/orders/812 HTTP/1.1\"")
 	line("apache.errors", "apache.error", module.LevelError, "[proxy_fcgi:error] [pid 2210] [client 203.0.113.7:51214] AH01071: Got error 'Primary script unknown'")
+	line("litespeed.errors", "litespeed", module.LevelWarn, "2026-12-09 10:14:02.118 [WARN] [203.0.113.7:51214] [shop] lsphp process was killed: out of memory")
 	line("caddy.errors", "caddy.error", module.LevelError, `http.log.error.log0: dial tcp 127.0.0.1:9000: connect: connection refused host="api.example.com" status=502`)
 	line("laravel.log", "laravel.production", module.LevelError, "UniqueConstraintViolationException: SQLSTATE[23000]: Duplicate entry 'a@b.c' for key 'users_email_unique' at app/Models/User.php:88  (+23 trace lines)")
 	line("phpfpm.slow", "www", module.LevelWarn, "[pool www] pid 3341 script_filename = /var/www/shop/public/index.php  app.php:88 App\\Report->build()")

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/MindaugasR/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/internal/webflow"
 	"github.com/MindaugasR/stacktop/internal/weblog"
 	"github.com/MindaugasR/stacktop/pkg/module"
 )
@@ -126,6 +127,9 @@ func (*Module) Detect(_ context.Context, env module.DetectEnv) module.Detection 
 				admin = info.admin
 			}
 			logPath = info.logFile
+			if ups := webflow.Dedup(info.upstream); len(ups) > 0 {
+				d.Details["upstreams"] = webflow.Encode(ups)
+			}
 		}
 	}
 	if logPath == "" {
@@ -153,6 +157,16 @@ type caddyfileInfo struct {
 	admin    string
 	adminOff bool
 	logFile  string
+	upstream []webflow.Upstream
+}
+
+// caddyTarget writes an upstream address the way the map names it: a unix
+// socket as "unix:/path", a bare host:port as it is.
+func caddyTarget(a string) string {
+	if p, ok := strings.CutPrefix(a, "unix/"); ok {
+		return "unix:" + p
+	}
+	return strings.TrimSuffix(a, "/")
 }
 
 // scanCaddyfile looks for `admin <addr>` and `output file <path>`.
@@ -170,6 +184,25 @@ func scanCaddyfile(text string) caddyfileInfo {
 					a = "http://" + a
 				}
 				c.admin = a
+			}
+		case len(f) >= 2 && f[0] == "php_fastcgi":
+			// php_fastcgi [matcher] <address...>: the first word that is not a matcher
+			for _, a := range f[1:] {
+				if a == "{" || strings.HasPrefix(a, "/") && !strings.HasPrefix(a, "//") || strings.HasPrefix(a, "@") || a == "*" {
+					continue
+				}
+				c.upstream = append(c.upstream, webflow.Upstream{Kind: "fastcgi", Target: caddyTarget(a)})
+				break
+			}
+		case len(f) >= 2 && f[0] == "reverse_proxy":
+			for _, a := range f[1:] {
+				if a == "{" {
+					break
+				}
+				if strings.HasPrefix(a, "@") || a == "*" || strings.HasPrefix(a, "/") && !strings.HasPrefix(a, "//") || strings.Contains(a, "{") {
+					continue
+				}
+				c.upstream = append(c.upstream, webflow.Upstream{Kind: "proxy", Target: caddyTarget(a)})
 			}
 		case len(f) >= 3 && f[0] == "output" && f[1] == "file" && c.logFile == "":
 			c.logFile = strings.Trim(f[2], `"`)
@@ -220,6 +253,7 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 			agg := weblog.New(weblog.Options{
 				Prefix: "caddy", Widgets: rt.Widgets, Parse: parseAccess, Runtime: rt,
 				SetupHint: "the log must be Caddy's JSON format (`format json`, the default for files)",
+				Upstreams: webflow.Decode(rt.Config.String("upstreams", "")),
 			})
 			m.wg.Add(1)
 			go func() { defer m.wg.Done(); agg.Run(ctx, ch, m.tickEvery) }()

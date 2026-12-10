@@ -252,7 +252,7 @@ func (a *aggregator) flowData() module.FlowData {
 	secs := float64(max(a.wfilled, 1))
 	t := webflow.Traffic{Node: "nginx", Total: float64(sum.n) / secs, C2: float64(sum.c2) / secs, C3: float64(sum.c3) / secs,
 		C4: float64(sum.c4) / secs, C5: float64(sum.c5) / secs, Static: float64(sum.static) / secs, AvgMs: -1,
-		Upstreams: decodeUpstreams(a.rt.Config.String("upstreams", ""))}
+		Upstreams: webflow.Decode(a.rt.Config.String("upstreams", ""))}
 	if a.format.hasRequestTime && sum.durN > 0 {
 		t.AvgMs = float64(sum.durSum.Milliseconds()) / float64(sum.durN)
 	}

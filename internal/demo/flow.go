@@ -14,7 +14,7 @@ import (
 var feeders = map[string]func(g *gen) module.FlowData{
 	"nginx": flowNginx, "phpfpm": flowPHP, "laravel": flowLaravel, "mysql": flowMySQL, "redis": flowRedis, "rabbitmq": flowRabbit,
 	"postgres": flowPostgres, "mongodb": flowMongo, "kafka": flowKafka,
-	"apache": flowAs("apache"), "caddy": flowAs("caddy"),
+	"apache": flowAs("apache"), "caddy": flowAs("caddy"), "litespeed": flowAs("litespeed"),
 }
 
 // flowAs is the nginx story told by another web server.

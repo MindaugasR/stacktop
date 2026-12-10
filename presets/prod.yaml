@@ -38,6 +38,9 @@ pages:
   - name: processes
     rows:
       - widgets: [system.processes]
+  - name: traffic
+    rows:
+      - widgets: [flow.map]
 
 # enter on a widget opens a screen with the details behind it
 zoom:

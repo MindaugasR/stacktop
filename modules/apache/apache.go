@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/MindaugasR/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/internal/webflow"
 	"github.com/MindaugasR/stacktop/internal/weblog"
 	"github.com/MindaugasR/stacktop/pkg/module"
 )
@@ -125,6 +126,9 @@ func (*Module) Detect(_ context.Context, env module.DetectEnv) module.Detection 
 			hints = append(hints, fmt.Sprintf("cannot read %s (%v); assuming default log paths", confPath, err))
 		} else {
 			statusOn = conf.status
+			if ups := webflow.Dedup(conf.upstreams); len(ups) > 0 {
+				d.Details["upstreams"] = webflow.Encode(ups)
+			}
 			for _, cl := range conf.access {
 				if p := conf.expand(env, cl.path); p != "" {
 					access = p
@@ -169,7 +173,7 @@ func (*Module) Detect(_ context.Context, env module.DetectEnv) module.Detection 
 	d.Details["status_url"] = statusURL
 	if f, err := compileFormat(tmpl); err != nil {
 		hints = append(hints, "LogFormat could not be parsed: "+err.Error())
-	} else if !f.hasDuration {
+	} else if !f.HasDuration {
 		hints = append(hints, HintDuration)
 	}
 	if running && !statusOn && confPath != "" {
@@ -243,8 +247,9 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 			started++
 			if wantParsed {
 				agg := weblog.New(weblog.Options{
-					Prefix: "apache", Widgets: rt.Widgets, Parse: format.parse, Runtime: rt,
+					Prefix: "apache", Widgets: rt.Widgets, Parse: format.Parse, Runtime: rt,
 					SetupHint: "set modules.apache.log_format to your LogFormat string",
+					Upstreams: webflow.Decode(rt.Config.String("upstreams", "")),
 				})
 				m.wg.Add(1)
 				go func() {
@@ -317,7 +322,7 @@ func (m *Module) followAccess(rt module.Runtime, f *logFormat, ch <-chan module.
 		defer m.wg.Done()
 		for l := range ch {
 			ll := module.LogLine{Time: l.Time, Source: "apache.access", Text: l.Text}
-			if e, ok := f.parse(l.Text); ok {
+			if e, ok := f.Parse(l.Text); ok {
 				switch {
 				case e.Status >= 500:
 					ll.Level = module.LevelError

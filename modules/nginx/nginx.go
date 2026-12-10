@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/MindaugasR/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/internal/webflow"
 	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
@@ -118,7 +119,7 @@ func (*Module) Detect(_ context.Context, env module.DetectEnv) module.Detection 
 	d.Details["log_format"] = def.template
 	d.Details["escape"] = def.escape
 	if len(cfg.upstreams) > 0 {
-		d.Details["upstreams"] = encodeUpstreams(cfg.upstreams)
+		d.Details["upstreams"] = webflow.Encode(cfg.upstreams)
 	}
 
 	switch f, err := compileFormat(def.template); {

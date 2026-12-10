@@ -106,6 +106,22 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `laravel.batches` | table | The newest job batches: progress, failures and state |  |
 | `laravel.mail` | table | Laravel Telescope: the newest mails sent |  |
 
+## litespeed
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `litespeed.requests` | table | Latest requests from the access log | default, prod, dev, tv |
+| `litespeed.traffic` | sparkline | Requests per second from the access log | default, prod, dev, tv |
+| `litespeed.bandwidth` | sparkline | Bytes sent per second from the access log |  |
+| `litespeed.status` | stat | Status classes and timing over the last minute (access log) | default, prod, dev, tv |
+| `litespeed.codes` | table | Exact status codes of the last 5 minutes |  |
+| `litespeed.slowest` | table | Slowest requests of the last 5 minutes (needs %D in the log format) | dev |
+| `litespeed.top` | table | Busiest paths of the last 5 minutes |  |
+| `litespeed.clients` | table | Busiest client addresses of the last 5 minutes |  |
+| `litespeed.flow` | flow | This server's part of the traffic map: requests in, how they ended, static files (access log) |  |
+| `litespeed.access` | logstream | The access log, line by line |  |
+| `litespeed.errors` | logstream | LiteSpeed error log | default, prod, dev, tv |
+
 ## logs
 
 | Widget | Type | Shows | In presets |
