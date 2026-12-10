@@ -119,6 +119,7 @@ func (s *Scheduler) SetVisible(widgetIDs []string) {
 	if s.root.Err() != nil {
 		return
 	}
+	s.addFeeders(want)
 	for name, inst := range s.running { // stop first so restarts see a clean slate
 		if w := want[name]; len(w) == 0 || !slices.Equal(w, inst.widgets) {
 			s.stopLocked(name, inst)
@@ -130,6 +131,34 @@ func (s *Scheduler) SetVisible(widgetIDs []string) {
 			continue
 		}
 		s.startLocked(m, want[name])
+	}
+}
+
+// addFeeders makes the modules that feed a traffic map run while the map is on
+// screen: those detected on this machine or configured by the user. A module
+// that is neither is not started just to be asked about traffic it cannot see.
+func (s *Scheduler) addFeeders(want map[string][]string) {
+	merging := false
+	for _, ids := range want {
+		for _, id := range ids {
+			if info, ok := s.o.Registry.Widget(id); ok && info.Merge {
+				merging = true
+			}
+		}
+	}
+	if !merging {
+		return
+	}
+	for _, id := range s.o.Registry.Feeders() {
+		info, _ := s.o.Registry.Widget(id)
+		configured := s.o.ModuleConfig != nil && len(s.o.ModuleConfig(info.Module)) > 0
+		if !s.detections[info.Module].Found && !configured {
+			continue
+		}
+		if !slices.Contains(want[info.Module], id) {
+			want[info.Module] = append(want[info.Module], id)
+			slices.Sort(want[info.Module])
+		}
 	}
 }
 

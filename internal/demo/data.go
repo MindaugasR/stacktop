@@ -113,6 +113,9 @@ func (g *gen) points(time.Time) {
 // snapshots replaces gauges, stats and tables.
 func (g *gen) snapshots(now time.Time) {
 	const gib = 1 << 30
+	if f, ok := feeders[g.name]; ok {
+		g.emit(g.name+".flow", f(g))
+	}
 	g.emit("system.cpu", module.GaugeData{Label: "8 cores", Value: g.wave(37, 20, 42, 0), Max: 100, Unit: "%"})
 	g.emit("system.memory", module.GaugeData{Label: "memory", Value: g.wave(6.2, 0.15, 70, 0) * gib, Max: 16 * gib, Unit: "B"})
 	g.emit("system.disk", module.GaugeData{Label: "/", Value: 118 * gib, Max: 250 * gib, Unit: "B"})

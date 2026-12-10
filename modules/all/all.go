@@ -5,6 +5,7 @@ import (
 	_ "github.com/MindaugasR/stacktop/modules/apache"
 	_ "github.com/MindaugasR/stacktop/modules/caddy"
 	_ "github.com/MindaugasR/stacktop/modules/docker"
+	_ "github.com/MindaugasR/stacktop/modules/flow"
 	_ "github.com/MindaugasR/stacktop/modules/kafka"
 	_ "github.com/MindaugasR/stacktop/modules/laravel"
 	_ "github.com/MindaugasR/stacktop/modules/logs"

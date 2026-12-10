@@ -1,7 +1,7 @@
 # Widgets
 
 Every widget id you can put in `pages` or `zoom`. Types: **table**, **logstream** (scrolling
-lines), **sparkline** (a graph over time), **gauge** (a bar), **stat** (key/value pairs).
+lines), **sparkline** (a graph over time), **gauge** (a bar), **stat** (key/value pairs), **flow** (a map of services and the traffic between them).
 *In presets* lists where it is shown by default; an empty cell means you add it yourself.
 
 This file is generated: `go run ./internal/docshots widgets`.
@@ -58,6 +58,12 @@ This file is generated: `go run ./internal/docshots widgets`.
 |---|---|---|---|
 | `docker.containers` | table | Containers with CPU and memory | prod, dev |
 | `docker.logs` | logstream | Live output of the chosen container |  |
+
+## flow
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `flow.map` | flow | Where traffic goes: clients, web server, application, databases, caches and queues, with rates and the share that fails |  |
 
 ## kafka
 

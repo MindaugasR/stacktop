@@ -70,6 +70,7 @@ type widgetState struct {
 	sparkMeta module.SparklineData
 	spark     *Ring[float64]
 	logs      *Ring[module.LogLine]
+	flow      module.FlowData
 }
 
 // NewBus creates a bus. Call Start to begin applying events.
@@ -239,6 +240,38 @@ func (b *Bus) mask(s string) string {
 	return b.opt.Mask(s)
 }
 
+// maskFlow redacts secrets from the free text of a flow report.
+// flowStale is how long a part of the traffic map stays on it without news.
+const flowStale = 30 * time.Second
+
+func (b *Bus) maskFlow(d module.FlowData) module.FlowData {
+	out := module.FlowData{Links: append([]module.FlowLink(nil), d.Links...)}
+	for _, n := range d.Nodes {
+		n.Label, n.Note = b.mask(n.Label), b.mask(n.Note)
+		n.Outcomes = append([]module.FlowPart(nil), n.Outcomes...)
+		out.Nodes = append(out.Nodes, n)
+	}
+	return out
+}
+
+// mergedFlow is the map of a Merge widget: what every feeder reported, joined.
+// The caller holds b.mu.
+func (b *Bus) mergedFlow(id string) WidgetSnapshot {
+	s := WidgetSnapshot{ID: id, Type: module.Flow}
+	var parts []module.FlowData
+	for _, fid := range b.opt.Registry.Feeders() {
+		// a module that stopped reporting (it crashed, or was stopped) must not leave its part of the map behind
+		if ws, ok := b.widgets[fid]; ok && ws.typ == module.Flow && b.opt.Clock.Now().Sub(ws.updated) < flowStale {
+			parts = append(parts, ws.flow)
+			if ws.updated.After(s.Updated) {
+				s.Updated = ws.updated
+			}
+		}
+	}
+	s.Flow = MergeFlows(parts...)
+	return s
+}
+
 func (b *Bus) apply(ev event) {
 	switch {
 	case ev.clear:
@@ -305,6 +338,8 @@ func (b *Bus) apply(ev event) {
 			rows[i] = nr
 		}
 		ws.table = module.TableData{Columns: append([]module.Column(nil), d.Columns...), Rows: rows}
+	case module.FlowData:
+		ws.flow = b.maskFlow(d)
 	case module.LogLine:
 		d.Text = b.mask(cleanText(d.Text))
 		if d.Time.IsZero() {
@@ -327,6 +362,7 @@ type WidgetSnapshot struct {
 	Table   module.TableData
 	Spark   SparkSnapshot
 	Logs    []module.LogLine // oldest first
+	Flow    module.FlowData
 }
 
 // SparkSnapshot is the sparkline ring contents plus label metadata.
@@ -340,11 +376,17 @@ type SparkSnapshot struct {
 func (b *Bus) Widget(id string, maxLogs int) (WidgetSnapshot, bool) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
+	if b.opt.Registry != nil {
+		if info, ok := b.opt.Registry.Widget(id); ok && info.Merge {
+			snap := b.mergedFlow(id)
+			return snap, len(snap.Flow.Nodes) > 0
+		}
+	}
 	ws, ok := b.widgets[id]
 	if !ok {
 		return WidgetSnapshot{}, false
 	}
-	s := WidgetSnapshot{ID: id, Type: ws.typ, Updated: ws.updated, Gauge: ws.gauge, Stat: ws.stat, Table: ws.table}
+	s := WidgetSnapshot{ID: id, Type: ws.typ, Updated: ws.updated, Gauge: ws.gauge, Stat: ws.stat, Table: ws.table, Flow: ws.flow}
 	if ws.spark != nil {
 		s.Spark = SparkSnapshot{Label: ws.sparkMeta.Label, Unit: ws.sparkMeta.Unit, Points: ws.spark.Last(0)}
 	}

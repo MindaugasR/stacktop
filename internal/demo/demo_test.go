@@ -31,6 +31,9 @@ func TestEveryWidgetHasDemoData(t *testing.T) {
 		var ids []string
 		types := map[string]module.WidgetType{}
 		for _, w := range m.Widgets() {
+			if w.Merge { // a map is made by the core from the feeders' reports
+				continue
+			}
 			ids = append(ids, w.ID)
 			types[w.ID] = w.Type
 		}

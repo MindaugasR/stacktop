@@ -15,12 +15,12 @@ func writeWidgets(path string) error {
 	if err != nil {
 		return err
 	}
-	types := []string{"", "table", "logstream", "sparkline", "gauge", "stat"}
+	types := []string{"", "table", "logstream", "sparkline", "gauge", "stat", "flow"}
 	var b strings.Builder
 	b.WriteString(`# Widgets
 
 Every widget id you can put in ` + "`pages`" + ` or ` + "`zoom`" + `. Types: **table**, **logstream** (scrolling
-lines), **sparkline** (a graph over time), **gauge** (a bar), **stat** (key/value pairs).
+lines), **sparkline** (a graph over time), **gauge** (a bar), **stat** (key/value pairs), **flow** (a map of services and the traffic between them).
 *In presets* lists where it is shown by default; an empty cell means you add it yourself.
 
 This file is generated: ` + "`go run ./internal/docshots widgets`" + `.

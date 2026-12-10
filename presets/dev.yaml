@@ -42,6 +42,9 @@ pages:
   - name: processes
     rows:
       - widgets: [system.processes]
+  - name: traffic
+    rows:
+      - widgets: [flow.map]
 
 zoom:
   mysql.queries:

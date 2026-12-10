@@ -48,6 +48,8 @@ const (
 	Sparkline
 	Gauge
 	Stat
+	// Flow is a graph of services and the traffic between them (see FlowData).
+	Flow
 )
 
 func (t WidgetType) String() string {
@@ -62,6 +64,8 @@ func (t WidgetType) String() string {
 		return "gauge"
 	case Stat:
 		return "stat"
+	case Flow:
+		return "flow"
 	}
 	return "unknown"
 }
@@ -82,6 +86,11 @@ type WidgetSpec struct {
 	// DefaultIn) that the UI shows below this widget when it is zoomed with
 	// Enter. They are only visible, and so only collected, while zoomed.
 	Detail []string
+	// Merge makes a Flow widget the map of every other Flow widget: the core
+	// combines what all modules report into one graph and starts the modules
+	// that report it (the ones detected on this machine, or configured) while
+	// the map is on screen. Only Flow widgets may set it.
+	Merge bool
 }
 
 // ControlKind is the kind of a control.
