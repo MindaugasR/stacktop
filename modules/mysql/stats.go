@@ -86,6 +86,9 @@ func (s *session) emitStats(st map[string]string) {
 			Severity: sevIf(a.rate("Opened_tables") > 5, module.SevWarn)})
 	}
 	emit(idStats, module.StatData{Items: items})
+	if a.have && vis(idFlow) {
+		emit(idFlow, flowOf(a, connSev))
+	}
 
 	if a.have && vis(idQPS) {
 		emit(idQPS, module.SparklineData{Label: "queries", Point: a.rate("Questions"), Unit: "/s"})
@@ -167,4 +170,20 @@ func parseSQLTime(s string) time.Time {
 		}
 	}
 	return time.Now()
+}
+
+// flowOf is MySQL's part of the traffic map: statements per second, split into
+// those that crossed long_query_time and the rest.
+func flowOf(a *sample, connSev module.Severity) module.FlowData {
+	q := a.rate("Questions")
+	slow := min(a.rate("Slow_queries"), q)
+	n := module.FlowNode{ID: "mysql", Rate: q, Unit: "q/s", Severity: connSev,
+		Note: fmt.Sprintf("%.0f running, %.0f connected", a.v("Threads_running"), a.v("Threads_connected"))}
+	if q > 0 {
+		n.Outcomes = []module.FlowPart{{Label: "fast", Rate: q - slow, Severity: module.SevOK}, {Label: "slow", Rate: slow, Severity: module.SevWarn}}
+		if slow/q >= 0.05 {
+			n.Severity = max(n.Severity, module.SevWarn)
+		}
+	}
+	return module.FlowData{Nodes: []module.FlowNode{n}}
 }

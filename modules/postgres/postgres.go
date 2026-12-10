@@ -27,6 +27,7 @@ func init() { module.Register(New()) }
 
 const (
 	idStats      = "postgres.stats"
+	idFlow       = "postgres.flow"
 	idQueries    = "postgres.queries"
 	idTPS        = "postgres.tps"
 	idConns      = "postgres.connections"
@@ -67,6 +68,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 		{ID: idStats, Title: "postgres", Type: module.Stat, Description: "Version, uptime, transactions/s, connections, cache hit rate, deadlocks, temp files", DefaultIn: def,
 			Detail: []string{idQueries, idLocks, idStatements, idDatabases, idTables, idRepl}},
 		{ID: idQueries, Title: "running queries", Type: module.Table, Description: "Sessions executing a statement or idle in a transaction, longest first", DefaultIn: def},
+		{ID: idFlow, Title: "postgres traffic", Type: module.Flow, Description: "PostgreSQL's part of the traffic map: transactions per second, rollbacks, busy connections"},
 		{ID: idTPS, Title: "transactions/s", Type: module.Sparkline, Description: "Commits plus rollbacks per second over time", DefaultIn: def},
 		{ID: idConns, Title: "connections", Type: module.Sparkline, Description: "Client connections over time"},
 		{ID: idLocks, Title: "lock waits", Type: module.Table, Description: "Sessions waiting for a lock and who holds it", DefaultIn: def},
@@ -367,6 +369,9 @@ func (s *session) emitStats(up time.Duration, uerr error, sess sessionCounts, se
 		items = append(items, module.KV{Key: "settings", Value: "track_activities or track_counts is off: statistics stay empty", Severity: module.SevWarn})
 	}
 	emit(idStats, module.StatData{Items: items})
+	if have && s.m.visible(idFlow) {
+		emit(idFlow, flowOf(rate("xact"), rate("rollback"), sess, serr == nil))
+	}
 	if have && s.m.visible(idTPS) {
 		emit(idTPS, module.SparklineData{Label: "transactions", Point: rate("xact"), Unit: "/s"})
 	}
@@ -649,4 +654,24 @@ func humanBytes(b int64) string {
 		f /= k
 	}
 	return fmt.Sprintf("%d B", b)
+}
+
+// flowOf is PostgreSQL's part of the traffic map: transactions per second, the
+// share that rolled back, and how many sessions are doing something.
+func flowOf(xact, rollback float64, sess sessionCounts, haveSess bool) module.FlowData {
+	rollback = min(rollback, xact)
+	n := module.FlowNode{ID: "postgres", Label: "postgres", Rate: xact, Unit: "tx/s"}
+	if xact > 0 {
+		n.Outcomes = []module.FlowPart{{Label: "commit", Rate: xact - rollback, Severity: module.SevOK}, {Label: "rollback", Rate: rollback, Severity: module.SevWarn}}
+		if rollback/xact >= 0.05 {
+			n.Severity = module.SevWarn
+		}
+	}
+	if haveSess {
+		n.Note = fmt.Sprintf("%d active of %d connections", sess.Active, sess.Total)
+		if sess.IdleInTx > 0 {
+			n.Note += fmt.Sprintf(", %d idle in tx", sess.IdleInTx)
+		}
+	}
+	return module.FlowData{Nodes: []module.FlowNode{n}}
 }

@@ -202,3 +202,20 @@ func (h hungProc) Statfs(string) (module.FSUsage, error) {
 	<-h.block
 	return module.FSUsage{}, nil
 }
+
+func TestGroupByProgram(t *testing.T) {
+	procs := []module.Process{
+		{PID: 1, Comm: "php-fpm", RSSPages: 100}, {PID: 2, Comm: "php-fpm", RSSPages: 300}, {PID: 3, Comm: "php-fpm", RSSPages: 200},
+		{PID: 4, Comm: "mysqld", RSSPages: 500}, {PID: 5, Comm: "kthreadd", RSSPages: 0}, {PID: 6, Comm: "nginx", RSSPages: 10},
+	}
+	got := groupByProgram(procs, 1000, 2)
+	if len(got) != 2 {
+		t.Fatalf("limit: %+v", got)
+	}
+	if g := got[0]; g.comm != "php-fpm" || g.n != 3 || g.rss != 600000 || g.bigID != 2 || g.big != 300000 {
+		t.Errorf("php-fpm group %+v", g)
+	}
+	if got[1].comm != "mysqld" { // kernel threads (no resident memory) are left out
+		t.Errorf("second %+v", got[1])
+	}
+}

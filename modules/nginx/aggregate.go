@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MindaugasR/stacktop/internal/webflow"
 	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
@@ -23,6 +24,7 @@ const (
 
 type bucket struct { // one second of traffic
 	n, c2, c3, c4, c5 int
+	static            int // requests for static files
 	durSum, durMax    time.Duration
 	durN              int
 }
@@ -129,6 +131,9 @@ func (a *aggregator) add(line string, read time.Time) {
 	}
 	a.total++
 	a.cur.n++
+	if webflow.IsStatic(e.path) {
+		a.cur.static++
+	}
 	switch {
 	case e.status >= 500:
 		a.cur.c5++
@@ -180,6 +185,9 @@ func (a *aggregator) tick(now time.Time) {
 	if a.show["nginx.status"] {
 		a.rt.Emit.Emit("nginx.status", a.statusData())
 	}
+	if a.show["nginx.flow"] {
+		a.rt.Emit.Emit("nginx.flow", a.flowData())
+	}
 	if a.dirty {
 		a.dirty = false
 		if a.show["nginx.requests"] {
@@ -225,6 +233,30 @@ func (a *aggregator) statusData() module.StatData {
 		)
 	}
 	return module.StatData{Items: items}
+}
+
+// flowData is nginx's part of the traffic map, from the last minute.
+func (a *aggregator) flowData() module.FlowData {
+	var sum bucket
+	for i := range a.wfilled {
+		b := a.window[i]
+		sum.n += b.n
+		sum.c2 += b.c2
+		sum.c3 += b.c3
+		sum.c4 += b.c4
+		sum.c5 += b.c5
+		sum.static += b.static
+		sum.durSum += b.durSum
+		sum.durN += b.durN
+	}
+	secs := float64(max(a.wfilled, 1))
+	t := webflow.Traffic{Node: "nginx", Total: float64(sum.n) / secs, C2: float64(sum.c2) / secs, C3: float64(sum.c3) / secs,
+		C4: float64(sum.c4) / secs, C5: float64(sum.c5) / secs, Static: float64(sum.static) / secs, AvgMs: -1,
+		Upstreams: decodeUpstreams(a.rt.Config.String("upstreams", ""))}
+	if a.format.hasRequestTime && sum.durN > 0 {
+		t.AvgMs = float64(sum.durSum.Milliseconds()) / float64(sum.durN)
+	}
+	return webflow.Build(t)
 }
 
 func (a *aggregator) durSeverity(d time.Duration) module.Severity {

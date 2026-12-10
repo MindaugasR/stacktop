@@ -3,6 +3,7 @@
 package system
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -49,9 +50,9 @@ func (*Module) Widgets() []module.WidgetSpec {
 	def := []string{"default", "prod", "dev", "tv"}
 	return append([]module.WidgetSpec{
 		{ID: "system.cpu", Title: "cpu", Type: module.Gauge, Description: "CPU utilization", DefaultIn: def,
-			Detail: []string{idCPUInfo, idCPUCores}},
+			Detail: []string{idCPUInfo, idCPUCores, idCPUTop}},
 		{ID: "system.memory", Title: "memory", Type: module.Gauge, Description: "Memory in use (excluding reclaimable cache)", DefaultIn: def,
-			Detail: []string{idMemInfo}},
+			Detail: []string{idMemInfo, idMemTop}},
 		{ID: "system.disk", Title: "disk", Type: module.Gauge, Description: "Filesystem usage (modules.system.disk_path, default /)", DefaultIn: def,
 			Detail: []string{idDiskMounts, idDiskIO}},
 		{ID: idNetwork, Title: "network", Type: module.Sparkline, Description: "Network throughput (all physical interfaces, or the one picked with [ ])", DefaultIn: def,
@@ -305,6 +306,7 @@ func (s *netSampler) sample(now time.Time) error {
 
 type procSampler struct {
 	rt        module.Runtime
+	id        string         // widget to fill; system.processes when empty
 	prev      map[int]uint64 // pid -> utime+stime
 	prevTotal uint64
 }
@@ -375,7 +377,7 @@ func (s *procSampler) sample(time.Time) error {
 				{Text: module.FormatBytes(float64(r.rss))}, {Text: r.comm},
 			})
 		}
-		s.rt.Emit.Emit("system.processes", td)
+		s.rt.Emit.Emit(cmp.Or(s.id, "system.processes"), td)
 	}
 	s.prev, s.prevTotal = cur, st.Total.Total()
 	return nil

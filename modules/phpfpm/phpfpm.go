@@ -25,6 +25,7 @@ func init() { module.Register(New()) }
 
 const (
 	idPool    = "phpfpm.pool"
+	idFlow    = "phpfpm.flow"
 	idWorkers = "phpfpm.workers"
 	idSlow    = "phpfpm.slow"
 	idAccess  = "phpfpm.access"
@@ -87,6 +88,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 		{ID: idCPUG, Title: "php cpu", Type: module.Sparkline, Description: "CPU used by the pool's workers over time (100% = one core)"},
 		{ID: idQueueG, Title: "listen queue", Type: module.Sparkline, Description: "Requests waiting for a worker over time"},
 		{ID: idErrors, Title: "error log", Type: module.LogStream, Description: "php-fpm and PHP errors", DefaultIn: def},
+		{ID: idFlow, Title: "php-fpm traffic", Type: module.Flow, Description: "This pool's part of the traffic map: requests per second and how busy the workers are"},
 	}
 }
 
@@ -383,6 +385,9 @@ func (s *state) emitSelected(p pool, r *poolResult) {
 	procs := s.procs(st.Processes)
 	rss := rssOf(procs)
 	s.m.rt.Emit.Emit(idPool, module.StatData{Items: poolItems(st, p, r.rate, r.slowUp, rss)})
+	if s.visible(idFlow) {
+		s.m.rt.Emit.Emit(idFlow, flowOf(st, p, r))
+	}
 	if s.visible(idWorkers) {
 		s.m.rt.Emit.Emit(idWorkers, workerTable(withoutStatusPolls(st.Processes, p.StatusPath), rss))
 	}
@@ -700,4 +705,30 @@ func globalErrorLog(env module.DetectEnv, poolFile string) string {
 		}
 	}
 	return ""
+}
+
+// flowOf is php-fpm's part of the traffic map: what the pool handles and how
+// close its workers are to the limit. Who sends it requests is the web
+// server's to say, and what the application does is the application's.
+func flowOf(st fpmStatus, p pool, r *poolResult) module.FlowData {
+	n := module.FlowNode{ID: "phpfpm", Label: "php-fpm", Rate: -1, Unit: "req/s"}
+	if r.hasRate {
+		n.Rate = r.rate
+	}
+	n.Note = fmt.Sprintf("%d busy", st.Active)
+	if p.MaxChildren > 0 {
+		n.Note = fmt.Sprintf("%d of %d workers busy", st.Active, p.MaxChildren)
+		if st.Active >= p.MaxChildren {
+			n.Severity = module.SevError
+		}
+	} else {
+		n.Note += fmt.Sprintf(" of %d workers", st.Total)
+	}
+	if st.ListenQueue > 0 {
+		n.Note += fmt.Sprintf(", %d waiting", st.ListenQueue)
+		n.Severity = max(n.Severity, module.SevError)
+	} else if r.slowUp {
+		n.Severity = max(n.Severity, module.SevWarn)
+	}
+	return module.FlowData{Nodes: []module.FlowNode{n}}
 }

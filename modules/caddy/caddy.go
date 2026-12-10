@@ -84,6 +84,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 		w("caddy.slowest", "slowest", module.Table, "Slowest requests of the last 5 minutes", []string{"dev"}),
 		w("caddy.top", "top paths", module.Table, "Busiest paths of the last 5 minutes", nil),
 		w("caddy.clients", "top clients", module.Table, "Busiest client addresses of the last 5 minutes", nil),
+		w("caddy.flow", "caddy traffic", module.Flow, "This server's part of the traffic map: requests in, how they ended, static files (access log)", nil),
 		w(idAccess, "access log", module.LogStream, "The JSON access log, one readable line per request", nil),
 		w(idErrors, "errors", module.LogStream, "Caddy runtime log (everything that is not an access record)", def),
 	}

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/MindaugasR/stacktop/internal/webflow"
 	"github.com/MindaugasR/stacktop/pkg/module"
 )
 
@@ -233,13 +234,18 @@ type logFormatDef struct {
 
 // nginxConfig is what stacktop needs from nginx.conf.
 type nginxConfig struct {
-	access  []accessLog
-	errors  []errorLog
-	formats map[string]logFormatDef
+	access    []accessLog
+	errors    []errorLog
+	formats   map[string]logFormatDef
+	upstreams []webflow.Upstream // where requests are passed on to, deduplicated
 }
+
+// passDirectives are the directives that hand a request to another service.
+var passDirectives = map[string]string{"fastcgi_pass": "fastcgi", "proxy_pass": "proxy", "uwsgi_pass": "uwsgi", "scgi_pass": "scgi", "grpc_pass": "grpc"}
 
 func extract(dirs []directive) nginxConfig {
 	c := nginxConfig{formats: map[string]logFormatDef{}}
+	groups := map[string]string{} // upstream block name -> its first server
 	var walk func(ds []directive, depth int)
 	walk = func(ds []directive, depth int) {
 		for _, d := range ds {
@@ -265,6 +271,19 @@ func extract(dirs []directive) nginxConfig {
 					a.format = d.args[1]
 				}
 				c.access = append(c.access, a)
+			case "upstream":
+				if len(d.args) == 1 {
+					for _, b := range d.block {
+						if b.name == "server" && len(b.args) > 0 {
+							groups[d.args[0]] = b.args[0]
+							break
+						}
+					}
+				}
+			case "fastcgi_pass", "proxy_pass", "uwsgi_pass", "scgi_pass", "grpc_pass":
+				if len(d.args) == 1 && !strings.Contains(d.args[0], "$") { // a variable target cannot be known
+					c.upstreams = append(c.upstreams, webflow.Upstream{Kind: passDirectives[d.name], Target: d.args[0]})
+				}
 			case "error_log":
 				if len(d.args) == 0 || d.args[0] == "stderr" || strings.HasPrefix(d.args[0], "syslog:") || strings.HasPrefix(d.args[0], "memory:") {
 					break
@@ -277,7 +296,51 @@ func extract(dirs []directive) nginxConfig {
 		}
 	}
 	walk(dirs, 0)
+	seen := map[webflow.Upstream]bool{}
+	var ups []webflow.Upstream
+	for _, u := range c.upstreams {
+		u.Target = resolveGroup(u.Target, groups)
+		if !seen[u] {
+			seen[u] = true
+			ups = append(ups, u)
+		}
+	}
+	c.upstreams = ups
 	return c
+}
+
+// resolveGroup turns "http://backend" or "backend" into the address of the
+// first server of the upstream block of that name, which is what the map shows.
+func resolveGroup(target string, groups map[string]string) string {
+	host := target
+	scheme := ""
+	if i := strings.Index(host, "://"); i >= 0 {
+		scheme, host = host[:i+3], host[i+3:]
+	}
+	host = strings.TrimSuffix(host, "/")
+	if first, ok := groups[host]; ok {
+		return scheme + first
+	}
+	return target
+}
+
+// encodeUpstreams / decodeUpstreams carry the upstreams through Detection.Details.
+func encodeUpstreams(us []webflow.Upstream) string {
+	parts := make([]string, 0, len(us))
+	for _, u := range us {
+		parts = append(parts, u.Kind+" "+u.Target)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func decodeUpstreams(s string) []webflow.Upstream {
+	var out []webflow.Upstream
+	for _, p := range strings.Split(s, "; ") {
+		if kind, target, ok := strings.Cut(strings.TrimSpace(p), " "); ok && target != "" {
+			out = append(out, webflow.Upstream{Kind: kind, Target: target})
+		}
+	}
+	return out
 }
 
 // pickAccess chooses the access log to follow: the least nested one, first in

@@ -2,6 +2,7 @@ package system
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +18,8 @@ const (
 	idCPUInfo    = "system.cpu.info"
 	idCPUCores   = "system.cpu.cores"
 	idMemInfo    = "system.memory.info"
+	idMemTop     = "system.memory.top"
+	idCPUTop     = "system.cpu.top"
 	idDiskMounts = "system.disk.mounts"
 	idDiskIO     = "system.disk.io"
 	idNetIfaces  = "system.network.ifaces"
@@ -27,6 +30,8 @@ func detailSpecs() []module.WidgetSpec {
 	return []module.WidgetSpec{
 		{ID: idCPUInfo, Title: "cpu info", Type: module.Stat, Description: "CPU model, clock, load average and time split"},
 		{ID: idCPUCores, Title: "cpu cores", Type: module.Table, Description: "Utilization and clock per logical CPU"},
+		{ID: idCPUTop, Title: "busiest processes", Type: module.Table, Description: "Processes by CPU (100% = one core), like top"},
+		{ID: idMemTop, Title: "memory by program", Type: module.Table, Description: "Resident memory per program, all its processes added up. Shared pages count once per process, so a pool of workers shows more than it really takes"},
 		{ID: idMemInfo, Title: "memory details", Type: module.Stat, Description: "Memory and swap breakdown"},
 		{ID: idDiskMounts, Title: "mounts", Type: module.Table, Description: "Mounted filesystems and their usage"},
 		{ID: idDiskIO, Title: "disk i/o", Type: module.Table, Description: "Throughput and busy time per block device"},
@@ -38,7 +43,7 @@ func detailSpecs() []module.WidgetSpec {
 
 // detailParent maps a detail widget to the interval key of its parent.
 var detailParent = map[string]string{
-	idCPUInfo: "cpu", idCPUCores: "cpu", idMemInfo: "memory",
+	idCPUInfo: "cpu", idCPUCores: "cpu", idCPUTop: "cpu", idMemInfo: "memory", idMemTop: "memory",
 	idDiskMounts: "disk", idDiskIO: "disk", idNetIfaces: "network", idNetTop: "network", idConns: "network",
 }
 
@@ -50,6 +55,10 @@ func newDetailSampler(id string, rt module.Runtime, view *netView) sampler {
 		return &cpuCoresSampler{rt: rt}
 	case idMemInfo:
 		return &memInfoSampler{rt: rt}
+	case idMemTop:
+		return &memTopSampler{rt: rt}
+	case idCPUTop:
+		return &procSampler{rt: rt, id: idCPUTop}
 	case idDiskMounts:
 		return &mountsSampler{rt: rt}
 	case idDiskIO:
@@ -470,5 +479,78 @@ func (s *ifaceSampler) sample(now time.Time) error {
 		s.rt.Emit.Emit(idNetIfaces, td)
 	}
 	s.prev, s.prevAt = cur, now
+	return nil
+}
+
+// ---- memory by program ----
+
+type memTopSampler struct{ rt module.Runtime }
+
+type memGroup struct {
+	comm  string
+	n     int
+	rss   uint64
+	big   uint64 // the largest single process
+	bigID int
+}
+
+// groupByProgram adds up the resident memory of processes with the same name,
+// biggest first. Kernel threads have no resident memory and drop out.
+func groupByProgram(procs []module.Process, pageSize uint64, limit int) []memGroup {
+	by := map[string]*memGroup{}
+	for _, p := range procs {
+		if p.RSSPages == 0 {
+			continue
+		}
+		g := by[p.Comm]
+		if g == nil {
+			g = &memGroup{comm: p.Comm}
+			by[p.Comm] = g
+		}
+		r := p.RSSPages * pageSize
+		g.n++
+		g.rss += r
+		if r > g.big {
+			g.big, g.bigID = r, p.PID
+		}
+	}
+	out := make([]memGroup, 0, len(by))
+	for _, g := range by {
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].rss != out[j].rss {
+			return out[i].rss > out[j].rss
+		}
+		return out[i].comm < out[j].comm
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+func (s *memTopSampler) sample(time.Time) error {
+	proc := s.rt.Services.Proc()
+	m, err := proc.MemInfo()
+	if err != nil {
+		return err
+	}
+	procs, err := proc.Processes()
+	if err != nil {
+		return err
+	}
+	td := module.TableData{Columns: []module.Column{
+		{Title: "PROGRAM"}, {Title: "PROCS", Align: module.AlignRight}, {Title: "MEM", Align: module.AlignRight},
+		{Title: "% OF RAM", Align: module.AlignRight}, {Title: "BIGGEST", Align: module.AlignRight},
+	}}
+	for _, g := range groupByProgram(procs, uint64(os.Getpagesize()), maxProcRows) {
+		pct := share(g.rss, m.Total)
+		td.Rows = append(td.Rows, []module.Cell{
+			{Text: g.comm}, {Text: fmt.Sprint(g.n)}, {Text: module.FormatBytes(float64(g.rss)), Severity: sevForPct(pct * 2)},
+			{Text: pctStr(pct)}, {Text: fmt.Sprintf("%s (pid %d)", module.FormatBytes(float64(g.big)), g.bigID)},
+		})
+	}
+	s.rt.Emit.Emit(idMemTop, td)
 	return nil
 }

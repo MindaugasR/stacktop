@@ -63,7 +63,8 @@ Copy an example, change what you like:
   [nginx](docs/modules/nginx.md), [laravel](docs/modules/laravel.md), [apache](docs/modules/apache.md), [caddy](docs/modules/caddy.md),
   [phpfpm](docs/modules/phpfpm.md), [mysql](docs/modules/mysql.md), [postgres](docs/modules/postgres.md), [mongodb](docs/modules/mongodb.md), [redis](docs/modules/redis.md),
   [rabbitmq](docs/modules/rabbitmq.md), [kafka](docs/modules/kafka.md),
-  [supervisor](docs/modules/supervisor.md), [docker](docs/modules/docker.md), [systemd](docs/modules/systemd.md)
+  [supervisor](docs/modules/supervisor.md), [docker](docs/modules/docker.md), [systemd](docs/modules/systemd.md),
+  [flow](docs/modules/flow.md) (a map of where traffic goes)
 - [SPEC.md](SPEC.md): design and roadmap
 
 ## Keys

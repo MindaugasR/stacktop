@@ -18,7 +18,9 @@ type placed struct {
 	X, Y, W, H int
 }
 
-func isFlex(t module.WidgetType) bool { return t == module.Table || t == module.LogStream }
+func isFlex(t module.WidgetType) bool {
+	return t == module.Table || t == module.LogStream || t == module.Flow
+}
 
 // prefHeight is the preferred panel height (borders included).
 func prefHeight(t module.WidgetType, stacked bool) int {

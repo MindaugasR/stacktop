@@ -84,6 +84,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 		w("apache.slowest", "slowest", module.Table, "Slowest requests of the last 5 minutes (needs %D in LogFormat)", []string{"dev"}),
 		w("apache.top", "top paths", module.Table, "Busiest paths of the last 5 minutes", nil),
 		w("apache.clients", "top clients", module.Table, "Busiest client addresses of the last 5 minutes", nil),
+		w("apache.flow", "apache traffic", module.Flow, "This server's part of the traffic map: requests in, how they ended, static files (access log)", nil),
 		w(idAccess, "access log", module.LogStream, "The access log, line by line", nil),
 		w(idErrors, "errors", module.LogStream, "Apache error log", def),
 	}

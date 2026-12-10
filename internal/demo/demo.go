@@ -35,8 +35,14 @@ type mod struct {
 	done   chan struct{}
 }
 
-func (m *mod) Name() string                 { return m.inner.Name() }
-func (m *mod) Widgets() []module.WidgetSpec { return m.inner.Widgets() }
+func (m *mod) Name() string { return m.inner.Name() }
+func (m *mod) Widgets() []module.WidgetSpec {
+	ws := m.inner.Widgets()
+	if f, ok := flowSpec(m.inner.Name()); ok && !hasWidget(ws, f.ID) {
+		ws = append(append([]module.WidgetSpec(nil), ws...), f)
+	}
+	return ws
+}
 
 func (m *mod) Detect(context.Context, module.DetectEnv) module.Detection {
 	return module.Detection{Found: true, Confidence: 1}
@@ -50,7 +56,7 @@ func (m *mod) Start(ctx context.Context, rt module.Runtime) error {
 	rt.Emit.Status(module.ModuleStatus{State: module.OK, Message: "demo data"})
 	go func() {
 		defer close(m.done)
-		g := &gen{rt: rt, r: rand.New(rand.NewPCG(7, uint64(len(rt.Widgets))))}
+		g := &gen{name: m.inner.Name(), rt: rt, r: rand.New(rand.NewPCG(7, uint64(len(rt.Widgets))))}
 		g.backfill()
 		t := time.NewTicker(time.Second)
 		defer t.Stop()
@@ -79,9 +85,10 @@ func (m *mod) Stop() error {
 
 // gen holds the state of one running demo module.
 type gen struct {
-	rt module.Runtime
-	r  *rand.Rand
-	n  int // ticks so far
+	name string
+	rt   module.Runtime
+	r    *rand.Rand
+	n    int // ticks so far
 }
 
 func (g *gen) want(id string) bool {
@@ -175,4 +182,13 @@ func statusSev(s string) module.Severity {
 		return module.SevWarn
 	}
 	return module.SevNone
+}
+
+func hasWidget(ws []module.WidgetSpec, id string) bool {
+	for _, w := range ws {
+		if w.ID == id {
+			return true
+		}
+	}
+	return false
 }

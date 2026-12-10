@@ -61,7 +61,22 @@ var ReservedKeys = []string{"q", "p", "?", "/", ":", "tab", "shift+tab", "enter"
 // ControlKeys splits a control's Key into the keys that operate it.
 func ControlKeys(c module.ControlSpec) []string { return strings.Fields(c.Key) }
 
+// Feeders lists the Flow widgets that report a part of the traffic map: every
+// Flow widget that is not itself a map (Merge).
+func (r *Registry) Feeders() []string {
+	var out []string
+	for _, id := range r.order {
+		if w := r.widgets[id]; w.Type == module.Flow && !w.Merge {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func (r *Registry) validateView(w WidgetInfo) error {
+	if w.Merge && w.Type != module.Flow {
+		return fmt.Errorf("widget %q: only a flow widget can merge", w.ID)
+	}
 	for _, d := range w.Detail {
 		dw, ok := r.widgets[d]
 		if !ok || dw.Module != w.Module {

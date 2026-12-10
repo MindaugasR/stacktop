@@ -26,6 +26,7 @@ func init() { module.Register(New()) }
 
 const (
 	idStats       = "mongodb.stats"
+	idFlow        = "mongodb.flow"
 	idOps         = "mongodb.operations"
 	idRate        = "mongodb.ops"
 	idConns       = "mongodb.connections"
@@ -66,6 +67,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 		{ID: idStats, Title: "mongodb", Type: module.Stat, Description: "Version and role, uptime, operations/s, connections, memory, WiredTiger cache, network, asserts, cursors", DefaultIn: def,
 			Detail: []string{idOps, idSlow, idDatabases, idCollections, idRepl}},
 		{ID: idOps, Title: "running operations", Type: module.Table, Description: "Operations executing now, longest first: user, namespace, plan, the command's shape without its values", DefaultIn: def},
+		{ID: idFlow, Title: "mongodb traffic", Type: module.Flow, Description: "MongoDB's part of the traffic map: operations per second by kind, connections"},
 		{ID: idRate, Title: "operations/s", Type: module.Sparkline, Description: "Operations per second over time", DefaultIn: def},
 		{ID: idConns, Title: "connections", Type: module.Sparkline, Description: "Open connections over time"},
 		{ID: idSlow, Title: "slow operations", Type: module.Table, Description: "The profiler's latest operations (system.profile): time, plan, documents examined vs returned. Needs profiling on", DefaultIn: def},
@@ -388,6 +390,21 @@ func (s *session) emitStats(st status) {
 	emit(idStats, module.StatData{Items: items})
 	if s.hasPrev && s.m.visible(idRate) {
 		emit(idRate, module.SparklineData{Label: "operations", Point: ops, Unit: "/s"})
+	}
+	if s.hasPrev && s.m.visible(idFlow) {
+		n := module.FlowNode{ID: "mongodb", Rate: ops, Unit: "ops/s", Severity: sev, Note: fmt.Sprintf("%.0f connections", st.ConnCurrent)}
+		if st.QueueTotal > 0 {
+			n.Note += fmt.Sprintf(", %.0f waiting for a lock", st.QueueTotal)
+			n.Severity = max(n.Severity, module.SevWarn)
+		}
+		if ops > 0 {
+			for _, k := range []string{"query", "insert", "update", "delete", "getmore", "command"} {
+				if r := rate(st.Ops[k], s.prev.Ops[k]); r > 0 {
+					n.Outcomes = append(n.Outcomes, module.FlowPart{Label: k, Rate: r})
+				}
+			}
+		}
+		emit(idFlow, module.FlowData{Nodes: []module.FlowNode{n}})
 	}
 	if s.m.visible(idConns) {
 		emit(idConns, module.SparklineData{Label: "connections", Point: st.ConnCurrent})

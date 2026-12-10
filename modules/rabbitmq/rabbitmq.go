@@ -33,6 +33,7 @@ const (
 	idReady       = "rabbitmq.ready"
 	idUnacked     = "rabbitmq.unacked"
 	idPublish     = "rabbitmq.publish"
+	idFlow        = "rabbitmq.flow"
 	idDeliver     = "rabbitmq.deliver"
 	idAck         = "rabbitmq.ack"
 	idMemory      = "rabbitmq.memory"
@@ -83,6 +84,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 		w(idMessages, "messages", module.Sparkline, "Messages in all queues (ready + unacked) over time", def),
 		w(idReady, "ready", module.Sparkline, "Messages ready to be delivered over time", nil),
 		w(idUnacked, "unacked", module.Sparkline, "Delivered but not yet acknowledged messages over time", nil),
+		w(idFlow, "rabbitmq traffic", module.Flow, "RabbitMQ's part of the traffic map: messages published per second, how many wait", nil),
 		w(idPublish, "published/s", module.Sparkline, "Messages published per second", def),
 		w(idDeliver, "delivered/s", module.Sparkline, "Messages delivered to consumers per second", nil),
 		w(idAck, "acked/s", module.Sparkline, "Messages acknowledged per second", nil),
@@ -340,7 +342,7 @@ func (p *poller) tick(ctx context.Context) {
 	}
 	var ov overview
 	haveOv := false
-	if p.want(idStats, idMessages, idReady, idUnacked, idPublish, idDeliver, idAck) {
+	if p.want(idStats, idMessages, idReady, idUnacked, idPublish, idDeliver, idAck, idFlow) {
 		o, err := p.c.overview(ctx)
 		note(err)
 		ov, haveOv = o, err == nil
@@ -383,6 +385,14 @@ func (p *poller) tick(ctx context.Context) {
 		spark(idAck, fmt.Sprintf("%.1f msg/s", ov.Messages.Ack.Rate), ov.Messages.Ack.Rate, "msg/s")
 	}
 	local := localNode(nodes, ov.Node)
+	if haveOv && p.show[idFlow] {
+		n := module.FlowNode{ID: "rabbitmq", Rate: ov.Messages.Publish.Rate, Unit: "msg/s",
+			Note: fmt.Sprintf("%d ready, %d unacked, %d consumers", ov.Queue.Ready, ov.Queue.Unacked, ov.Totals.Consumers)}
+		if local != nil && local.MemAlarm {
+			n.Severity = module.SevError
+		}
+		p.emit(idFlow, module.FlowData{Nodes: []module.FlowNode{n}})
+	}
 	if local != nil {
 		if local.MemLimit > 0 {
 			sev := module.SevNone

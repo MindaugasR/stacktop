@@ -360,6 +360,8 @@ func renderWidget(th Theme, s core.WidgetSnapshot, w, h int, floor []int, wrap b
 		return renderTableFloor(th, s.Table, w, h, floor)
 	case module.LogStream:
 		return renderLogs(th, s.Logs, w, h, wrap)
+	case module.Flow:
+		return renderFlow(th, s.Flow, w, h)
 	}
 	return blank(w, h)
 }

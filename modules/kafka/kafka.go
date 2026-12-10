@@ -34,6 +34,7 @@ const (
 	idProblems   = "kafka.problems"
 	idGroups     = "kafka.groups"
 	idLag        = "kafka.lag"
+	idFlow       = "kafka.flow"
 	idIn         = "kafka.in"
 	idOut        = "kafka.out"
 	idLagTotal   = "kafka.lagtotal"
@@ -73,6 +74,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 		w(idProblems, "problems", module.Table, "Partitions without a leader or with fewer in-sync replicas than replicas", []string{"prod"}),
 		w(idGroups, "consumer groups", module.Table, "Consumer groups: state, members, topics and total lag", def),
 		w(idLag, "lag", module.Table, "The partitions with the biggest consumer lag", []string{"dev"}),
+		w(idFlow, "kafka traffic", module.Flow, "Kafka's part of the traffic map: messages produced per second, consumer lag", nil),
 		w(idIn, "messages in/s", module.Sparkline, "Messages produced per second (all topics)", def),
 		w(idOut, "consumed/s", module.Sparkline, "Offsets committed per second by all groups (an estimate of the consume rate)", nil),
 		w(idLagTotal, "total lag", module.Sparkline, "Messages waiting for consumer groups, over time", def),
@@ -392,7 +394,7 @@ func (p *poller) tick(ctx context.Context) {
 	}
 
 	var ends, starts map[tp]int64
-	if p.want(idTopics, idPartitions, idIn, idStats, idGroups, idLag, idLagTotal, idOut) {
+	if p.want(idTopics, idPartitions, idIn, idStats, idGroups, idLag, idLagTotal, idOut, idFlow) {
 		ends, starts = map[tp]int64{}, map[tp]int64{}
 		for id, ps := range leaders {
 			b, ok := byID[id]
@@ -439,7 +441,7 @@ func (p *poller) tick(ctx context.Context) {
 	var lagRows []lagRow
 	var totalLag int64
 	var committedNow map[tp]int64
-	if p.want(idStats, idGroups, idLag, idLagTotal, idOut) {
+	if p.want(idStats, idGroups, idLag, idLagTotal, idOut, idFlow) {
 		groups, lagRows, committedNow = p.collectGroups(ctx, md, single, bootAddr, ends)
 		for _, g := range groups {
 			totalLag += g.Lag
@@ -467,6 +469,13 @@ func (p *poller) tick(ctx context.Context) {
 	}
 	if committedNow != nil {
 		p.emit(idLagTotal, module.SparklineData{Label: fmt.Sprintf("%d messages", totalLag), Point: float64(totalLag), Unit: "msgs"})
+	}
+	if haveRate {
+		n := module.FlowNode{ID: "kafka", Rate: inTotal, Unit: "msg/s", Note: fmt.Sprintf("%d brokers, %d topics", len(md.Brokers), len(topics))}
+		if committedNow != nil {
+			n.Note += fmt.Sprintf(", lag %d", totalLag)
+		}
+		p.emit(idFlow, module.FlowData{Nodes: []module.FlowNode{n}})
 	}
 	p.emit(idStats, statsData(md, topics, groups, totalLag))
 	p.emit(idBrokers, brokersTable(md, topics))

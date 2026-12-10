@@ -24,6 +24,7 @@ const (
 	idStats   = "mysql.stats"
 	idQueries = "mysql.queries"
 	idQPS     = "mysql.qps"
+	idFlow    = "mysql.flow"
 	idThreads = "mysql.threads"
 	idSlow    = "mysql.slow"
 	idDigest  = "mysql.digest"
@@ -70,6 +71,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 			Detail: []string{idQueries, idHistory, idSlow, idErrors, idLocks, idDigest}},
 		{ID: idQueries, Title: "running queries", Type: module.Table, Description: "What the server is executing right now, longest first", DefaultIn: def},
 		{ID: idHistory, Title: "query history", Type: module.LogStream, Description: "Statements as they finish: who, how long, rows, SQL. Scrolls; old ones drop off (performance_schema)", DefaultIn: def},
+		{ID: idFlow, Title: "mysql traffic", Type: module.Flow, Description: "MySQL's part of the traffic map: statements per second, how many were slow, threads running"},
 		{ID: idQPS, Title: "queries/s", Type: module.Sparkline, Description: "Statements per second over time", DefaultIn: def},
 		{ID: idThreads, Title: "running threads", Type: module.Sparkline, Description: "Threads executing a statement over time"},
 		{ID: idTraffic, Title: "network traffic", Type: module.Sparkline, Description: "Bytes received plus sent per second"},

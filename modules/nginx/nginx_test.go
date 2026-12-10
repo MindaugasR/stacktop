@@ -112,7 +112,7 @@ func TestWidgetSpecs(t *testing.T) {
 		}
 		seen[w.ID] = true
 	}
-	if len(seen) != 5 {
+	if len(seen) != 6 {
 		t.Errorf("widgets: %v", seen)
 	}
 }

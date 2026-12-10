@@ -181,7 +181,7 @@ func TestRealServers(t *testing.T) {
 					return d != nil && strings.Contains(text(d), "UPDATE orders")
 				})
 				waitFor(t, "every widget", func() bool {
-					for _, id := range []string{idStats, idQueries, idDatabases, idLocks, idStatements, idTables, idRepl, idTPS, idConns} {
+					for _, id := range []string{idStats, idQueries, idDatabases, idLocks, idStatements, idTables, idRepl, idTPS, idConns, idFlow} {
 						if rec.last(id) == nil {
 							return false
 						}
