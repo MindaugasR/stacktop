@@ -114,7 +114,7 @@ func (m *Module) Diagnose(ctx context.Context, cfg module.Config) []module.Check
 	}, warn("needs SELECT on performance_schema"))
 
 	switch out2 := strings.ToUpper(vars["log_output"]); {
-	case !(strings.EqualFold(vars["slow_query_log"], "ON") || vars["slow_query_log"] == "1"):
+	case !strings.EqualFold(vars["slow_query_log"], "ON") && vars["slow_query_log"] != "1":
 		add("slow log", module.CheckInfo, "the slow query log is off (SET GLOBAL slow_query_log = 'ON')")
 	case strings.Contains(out2, "TABLE"):
 		probe("slow log", func() (string, error) {

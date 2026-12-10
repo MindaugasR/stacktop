@@ -248,7 +248,9 @@ func TestRealServers(t *testing.T) {
 
 			t.Run("limited user", func(t *testing.T) {
 				rec := runModule(t, module.Config{"host": host, "user": "limited", "password": "pw"})
-				waitFor(t, "stats and queries", func() bool { return rec.last(idStats) != nil && rec.last(idQueries) != nil && rec.last(idDigest) != nil })
+				waitFor(t, "stats and queries", func() bool {
+					return rec.last(idStats) != nil && rec.last(idQueries) != nil && rec.last(idDigest) != nil
+				})
 				time.Sleep(time.Second)
 				if st := rec.status(); st.State == module.Warn {
 					t.Errorf("a limited user should still get status: %s", st.Message)
