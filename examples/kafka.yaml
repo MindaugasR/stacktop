@@ -13,3 +13,6 @@ modules:
   kafka:
     brokers: [127.0.0.1:9092]
     topics: ["orders*", "events"]   # drop this line to see every topic
+    # sasl_mechanism: SCRAM-SHA-512    # for a SASL listener: PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512
+    # sasl_username: stacktop
+    # sasl_password: "…"

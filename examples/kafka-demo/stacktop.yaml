@@ -1,0 +1,17 @@
+# For examples/kafka-demo/demo.sh: a Kafka broker in a container. This config
+# logs in on the SASL listener (SCRAM-SHA-512); use 127.0.0.1:59092 without
+# the sasl_* lines for the plain one.
+pages:
+  - name: kafka
+    rows:
+      - widgets: [kafka.stats, kafka.in, kafka.lagtotal]
+      - widgets: [kafka.topics:2, kafka.brokers]
+      - widgets: [kafka.groups, kafka.lag]
+      - widgets: [kafka.partitions, kafka.problems]
+
+modules:
+  kafka:
+    brokers: [127.0.0.1:59093]
+    sasl_mechanism: SCRAM-SHA-512
+    sasl_username: stacktop
+    sasl_password: stacktop

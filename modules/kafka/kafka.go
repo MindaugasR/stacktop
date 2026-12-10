@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -116,7 +117,7 @@ func (*Module) Detect(_ context.Context, env module.DetectEnv) module.Detection 
 			}
 			switch {
 			case strings.HasPrefix(scheme, "SASL"):
-				hints = append(hints, "the listener uses SASL ("+scheme+"), which stacktop cannot authenticate yet; add a PLAINTEXT listener on localhost for monitoring")
+				hints = append(hints, "the listener uses SASL ("+scheme+"), set modules.kafka.sasl_mechanism, sasl_username and sasl_password (PLAIN, SCRAM-SHA-256 and SCRAM-SHA-512 work)")
 			case scheme == "SSL":
 				d.Details["tls"] = "true"
 			}
@@ -170,16 +171,12 @@ func (m *Module) Start(ctx context.Context, rt module.Runtime) error {
 		return errors.New("kafka: already started")
 	}
 	cfg := rt.Config
-	brokers := cfg.Strings("brokers")
-	if len(brokers) == 0 {
-		if s := cfg.String("brokers", ""); s != "" && s != "auto" {
-			brokers = strings.Split(s, ",")
-		}
+	brokers := bootstrapFrom(cfg)
+	sasl, err := saslFrom(cfg)
+	if err != nil {
+		return err
 	}
-	if len(brokers) == 0 {
-		brokers = []string{defaultBroker}
-	}
-	p := &poller{m: m, rt: rt, boot: brokers, tls: cfg.Bool("tls", cfg.String("tls", "") == "true"), insecure: cfg.Bool("insecure_skip_verify", false),
+	p := &poller{m: m, rt: rt, boot: brokers, sasl: sasl, tls: cfg.Bool("tls", cfg.String("tls", "") == "true"), insecure: cfg.Bool("insecure_skip_verify", false),
 		topics: cfg.Strings("topics"), internal: cfg.Bool("show_internal", false), limit: cfg.Int("limit", defaultLimit),
 		groupLimit: cfg.Int("group_limit", defaultGroups), show: map[string]bool{}, conns: map[string]*conn{},
 		prevEnd: map[tp]int64{}, prevCommit: map[tp]int64{}}
@@ -238,6 +235,7 @@ type poller struct {
 	boot       []string
 	tls        bool
 	insecure   bool
+	sasl       saslConfig
 	topics     []string
 	internal   bool
 	limit      int
@@ -296,6 +294,10 @@ func (p *poller) connect(ctx context.Context, addr string) (*conn, error) {
 		return nil, err
 	}
 	if err := c.checkVersions(ctx); err != nil {
+		c.close()
+		return nil, err
+	}
+	if err := c.authenticate(ctx, p.sasl); err != nil {
 		c.close()
 		return nil, err
 	}
@@ -489,11 +491,7 @@ func (p *poller) tick(ctx context.Context) {
 func (p *poller) fail(err error) {
 	if !p.failing {
 		p.failing = true
-		msg := err.Error()
-		if strings.Contains(msg, "connection refused") || strings.Contains(msg, "timeout") || strings.Contains(msg, "no such host") {
-			msg = fmt.Sprintf("cannot reach Kafka at %s (modules.kafka.brokers); the advertised listener must be reachable from here: %v", strings.Join(p.boot, ","), err)
-		}
-		p.rt.Emit.Status(module.ModuleStatus{State: module.Warn, Message: msg})
+		p.rt.Emit.Status(module.ModuleStatus{State: module.Warn, Message: describe(p.boot, p.tls, p.sasl, err)})
 	}
 }
 
@@ -856,4 +854,37 @@ func (p *poller) partitionDetail(topics []topic, starts, ends map[tp]int64) {
 		}
 		p.emit(idPartitions, tb)
 	}
+}
+
+// saslFrom reads the login from the config: sasl_mechanism, sasl_username and
+// sasl_password (or sasl_password_file).
+func saslFrom(cfg module.Config) (saslConfig, error) {
+	mech, err := normalizeMechanism(cfg.String("sasl_mechanism", ""))
+	if err != nil {
+		return saslConfig{}, err
+	}
+	s := saslConfig{Mechanism: mech, User: cfg.String("sasl_username", ""), Password: cfg.String("sasl_password", "")}
+	if f := cfg.String("sasl_password_file", ""); f != "" && s.Password == "" {
+		if b, err := os.ReadFile(f); err == nil {
+			s.Password = strings.TrimSpace(string(b))
+		}
+	}
+	if mech != "" && s.User == "" {
+		return s, errors.New("sasl_mechanism is set but sasl_username is not")
+	}
+	return s, nil
+}
+
+// bootstrapFrom is the list of bootstrap brokers from the config.
+func bootstrapFrom(cfg module.Config) []string {
+	brokers := cfg.Strings("brokers")
+	if len(brokers) == 0 {
+		if s := cfg.String("brokers", ""); s != "" && s != "auto" {
+			brokers = strings.Split(s, ",")
+		}
+	}
+	if len(brokers) == 0 {
+		brokers = []string{defaultBroker}
+	}
+	return brokers
 }
