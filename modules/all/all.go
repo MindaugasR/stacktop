@@ -11,6 +11,7 @@ import (
 	_ "github.com/MindaugasR/stacktop/modules/mysql"
 	_ "github.com/MindaugasR/stacktop/modules/nginx"
 	_ "github.com/MindaugasR/stacktop/modules/phpfpm"
+	_ "github.com/MindaugasR/stacktop/modules/postgres"
 	_ "github.com/MindaugasR/stacktop/modules/rabbitmq"
 	_ "github.com/MindaugasR/stacktop/modules/redis"
 	_ "github.com/MindaugasR/stacktop/modules/supervisor"
