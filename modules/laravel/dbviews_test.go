@@ -3,6 +3,8 @@ package laravel
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,9 @@ type fakeDB struct {
 	total   int64
 	entries map[string][]teleEntry
 	closed  bool
+	ran     []string
+	sess    sessionStats
+	batches []batch
 }
 
 func (f *fakeDB) HasTable(_ context.Context, n string) (bool, error) { return f.tables[n], nil }
@@ -30,7 +35,12 @@ func (f *fakeDB) FailedJobs(context.Context, string, int) (int64, []failedJob, e
 func (f *fakeDB) Telescope(_ context.Context, _, typ string, _ int) ([]teleEntry, error) {
 	return f.entries[typ], nil
 }
-func (f *fakeDB) Close() error { f.closed = true; return nil }
+func (f *fakeDB) Migrations(context.Context, string) ([]string, int64, error) { return f.ran, 3, nil }
+func (f *fakeDB) Sessions(context.Context, string, int64) (sessionStats, error) {
+	return f.sess, nil
+}
+func (f *fakeDB) Batches(context.Context, string, int) ([]batch, error) { return f.batches, nil }
+func (f *fakeDB) Close() error                                          { f.closed = true; return nil }
 
 func TestDBDSN(t *testing.T) {
 	env := parseEnv("DB_CONNECTION=mysql\nDB_HOST=db\nDB_PORT=3307\nDB_DATABASE=shop\nDB_USERNAME=app\nDB_PASSWORD=s3cret\n")
@@ -190,4 +200,79 @@ func TestTelescopeMissingAndDBDown(t *testing.T) {
 	if !strings.Contains(f.(module.TableData).Rows[0][0].Text, "refused") {
 		t.Errorf("%+v", f)
 	}
+}
+
+func TestPendingMigrations(t *testing.T) {
+	dir := fakeProject(t, "")
+	mk := filepath.Join(dir, "database", "migrations")
+	_ = os.MkdirAll(mk, 0o755)
+	for _, n := range []string{"2024_01_01_000000_create_users_table.php", "2024_02_01_000000_create_bets_table.php", "2024_03_01_000000_add_index.php"} {
+		_ = os.WriteFile(filepath.Join(mk, n), []byte("<?php"), 0o644)
+	}
+	got := pendingMigrations(dir, []string{"2024_01_01_000000_create_users_table", "2024_02_01_000000_create_bets_table"})
+	if len(got) != 1 || got[0] != "2024_03_01_000000_add_index" {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestBatchesTable(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	tb := batchesTable([]batch{
+		{Name: "import", Total: 100, Pending: 40, Created: now.Add(-5 * time.Minute).Unix()},
+		{Name: "export", Total: 10, Pending: 0, Failed: 2, Finished: true, Created: now.Add(-3 * time.Hour).Unix()},
+		{Name: "old", Total: 5, Pending: 3, Cancelled: true, Created: now.Add(-48 * time.Hour).Unix()},
+	}, now)
+	r := tb.Rows
+	if r[0][1].Text != "60/100 60%" || r[0][3].Text != "running" || r[0][4].Text != "5m" ||
+		r[1][3].Severity != module.SevError || r[1][2].Severity != module.SevError || r[2][3].Text != "cancelled" {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestMigrationsAndSessionsEndToEnd(t *testing.T) {
+	fake := &fakeDB{tables: map[string]bool{}, ran: []string{"a"}, sess: sessionStats{Total: 90, Active: 12, Users: 7},
+		batches: []batch{{Name: "import", Total: 2, Pending: 1}}}
+	old := openDB
+	openDB = func(string) (appDB, error) { return fake, nil }
+	defer func() { openDB = old }()
+	dir := fakeProject(t, "APP_NAME=Shop\nSESSION_DRIVER=database\nDB_CONNECTION=mysql\nDB_DATABASE=shop\n")
+	mk := filepath.Join(dir, "database", "migrations")
+	_ = os.MkdirAll(mk, 0o755)
+	for _, n := range []string{"a.php", "b.php"} {
+		_ = os.WriteFile(filepath.Join(mk, n), []byte("<?php"), 0o644)
+	}
+	svc := services.New(services.Options{})
+	defer svc.Close()
+	r := newRec()
+	m := New()
+	if err := m.Start(context.Background(), module.Runtime{Config: module.Config{"path": dir, "interval": "1s", "db_interval": "1s"},
+		Widgets: []string{idApp, idMigr, idSessions, idBatches}, Emit: r, Services: svc, Log: module.NopLogger{}}); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+	eventually(t, "sessions", func() bool { _, n := r.get(idSessions); return n > 0 })
+	eventually(t, "migrations", func() bool { _, n := r.get(idMigr); return n > 0 })
+	eventually(t, "batches", func() bool { _, n := r.get(idBatches); return n > 0 })
+	s, _ := r.get(idSessions)
+	kv := s.(module.StatData).Items
+	if kv[0].Value != "12" || kv[1].Value != "7" || kv[2].Value != "5" || kv[3].Value != "90" {
+		t.Errorf("%+v", kv)
+	}
+	mg, _ := r.get(idMigr)
+	if rows := mg.(module.TableData).Rows; len(rows) != 1 || rows[0][0].Text != "b" || rows[0][1].Severity != module.SevWarn {
+		t.Errorf("%+v", rows)
+	}
+	eventually(t, "pending in app", func() bool {
+		d, _ := r.get(idApp)
+		sd, ok := d.(module.StatData)
+		if !ok {
+			return false
+		}
+		for _, it := range sd.Items {
+			if it.Key == "migrations" && it.Value == "1 pending" && it.Severity == module.SevWarn {
+				return true
+			}
+		}
+		return false
+	})
 }

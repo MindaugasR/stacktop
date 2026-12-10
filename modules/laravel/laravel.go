@@ -79,6 +79,9 @@ func (*Module) Widgets() []module.WidgetSpec {
 		w(idQueries, "slow queries (telescope)", module.Table, "Laravel Telescope: the newest queries folded by statement, most total time first", []string{"dev"}),
 		w(idJobs, "jobs (telescope)", module.Table, "Laravel Telescope: the newest queued jobs with their status", []string{"dev"}),
 		w(idSchedule, "schedule", module.Table, "The scheduled tasks read from app/Console/Kernel.php and routes/console.php; with Telescope also when each ran last", []string{"dev", "prod"}),
+		w(idMigr, "migrations", module.Table, "Migration files not yet run (database/migrations against the migrations table)", []string{"dev"}),
+		w(idSessions, "sessions", module.Stat, "Active sessions, logged-in users and guests (SESSION_DRIVER=database)", nil),
+		w(idBatches, "job batches", module.Table, "The newest job batches: progress, failures and state", nil),
 		w(idMail, "mail (telescope)", module.Table, "Laravel Telescope: the newest mails sent", nil),
 	}
 }
@@ -206,6 +209,8 @@ type project struct {
 	hasTele     bool
 	teleChecked time.Time
 	failedTotal int64 // -1 when unknown
+	pending     int   // pending migrations, -1 unknown
+	batchNo     int64
 	tasks       []task
 	tasksRead   time.Time
 	teleSched   []teleEntry
@@ -291,7 +296,7 @@ func (p *poller) tick(ctx context.Context) {
 	dir, ls := p.selected()
 	if p.cur == nil || p.cur.dir != dir {
 		p.cur.close()
-		p.cur = &project{dir: dir, failedTotal: -1, stats: &stats{window: p.cfg.Duration("window", windowDefault)}}
+		p.cur = &project{dir: dir, failedTotal: -1, pending: -1, stats: &stats{window: p.cfg.Duration("window", windowDefault)}}
 		for i, d := range p.dirs {
 			if d == dir {
 				p.cur.label = ls[i]
@@ -539,6 +544,13 @@ func (p *poller) appStat(pr *project, workers []workerGroup) module.StatData {
 	}
 	if db := dbSummary(env); db != "" {
 		add("database", db)
+	}
+	if pr.pending >= 0 {
+		if pr.pending > 0 {
+			addSev("migrations", fmt.Sprintf("%d pending", pr.pending), module.SevWarn)
+		} else {
+			add("migrations", fmt.Sprintf("up to date (batch %d)", pr.batchNo))
+		}
 	}
 	if pr.failedTotal >= 0 {
 		sev := module.SevNone

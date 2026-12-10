@@ -230,7 +230,7 @@ func (g *gen) snapshots(now time.Time) {
 		[]string{"search-indexer", "events", "9", "3841120", "3841177", "57"}, []string{"mailer", "emails", "0", "137402", "137406", "4"}))
 
 	g.emit("laravel.app", stat("app", "Shop", "env", "production", "debug", "off", "url", "https://shop.example.com", "laravel", "11.31.0 (horizon, livewire, sanctum)",
-		"database", "mysql @ db:3306/shop", "failed jobs", "3", "scheduler", "4 tasks, run by schedule:work", "queue", "redis", "cache", "redis", "session", "redis", "log", "daily", "cached", "config, routes, events",
+		"database", "mysql @ db:3306/shop", "failed jobs", "3", "migrations", "2 pending", "scheduler", "4 tasks, run by schedule:work", "queue", "redis", "cache", "redis", "session", "redis", "log", "daily", "cached", "config, routes, events",
 		"workers", "horizon ×1, queue:work --queue=emails ×2, schedule:work ×1"))
 	g.emit("laravel.levels", stat("error", "7", "warning", "31", "info", "412", "critical", "1"))
 	g.emit("laravel.exceptions", sev(tbl([]string{"LEVEL", ">COUNT", ">LAST", "WHAT"},
@@ -283,6 +283,13 @@ func (g *gen) snapshots(now time.Time) {
 	g.emit("laravel.schedule", tbl([]string{"COMMAND", "WHEN", "FLAGS", "LAST RAN"},
 		[]string{"queue:prune-batches", "daily", "", "00:00:01"}, []string{"reports:hourly", "hourly", "no overlap", "14:00:02"},
 		[]string{"SyncStock", "every five minutes", "", "14:05:00"}, []string{"backup:run", "daily at 03:00", "one server", "03:00:04"}))
+	g.emit("laravel.migrations", sev(tbl([]string{"MIGRATION", "STATE"},
+		[]string{"2026_12_09_101500_add_status_to_orders_table", "pending"}, []string{"2026_12_10_081200_create_refunds_table", "pending"}),
+		1, func(string) module.Severity { return module.SevWarn }))
+	g.emit("laravel.sessions", stat("active (5m0s)", fmt.Sprintf("%.0f", g.wave(48, 20, 90, 0.2)), "logged in", "31", "guests", "17", "stored", "2840"))
+	g.emit("laravel.batches", tbl([]string{"BATCH", ">DONE", ">FAILED", "STATE", ">STARTED"},
+		[]string{"Import products", "6200/10000 62%", "0", "running", "4m"}, []string{"Send newsletter", "12000/12000 100%", "3", "finished with failures", "2h"},
+		[]string{"Rebuild search index", "800/5000 16%", "0", "cancelled", "1d"}))
 	g.emit("laravel.mail", tbl([]string{"TIME", "TO", "SUBJECT", "MAILABLE"},
 		[]string{"14:04:12", "anna@example.com", "Your invoice #8123", "InvoiceMail"}, []string{"13:51:40", "tom@example.com", "Welcome to Shop", "WelcomeMail"}))
 

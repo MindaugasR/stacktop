@@ -26,7 +26,25 @@ type appDB interface {
 	FailedJobs(ctx context.Context, table string, limit int) (int64, []failedJob, error)
 	// Telescope returns the newest entries of one type, newest first.
 	Telescope(ctx context.Context, table, typ string, limit int) ([]teleEntry, error)
+	// Migrations lists the migration names the database has run, and the last batch.
+	Migrations(ctx context.Context, table string) ([]string, int64, error)
+	// Sessions counts the rows of the sessions table, those active since the
+	// given unix time, and the distinct logged-in users among them.
+	Sessions(ctx context.Context, table string, since int64) (sessionStats, error)
+	// Batches returns the newest job batches.
+	Batches(ctx context.Context, table string, limit int) ([]batch, error)
 	Close() error
+}
+
+type sessionStats struct{ Total, Active, Users int64 }
+
+type batch struct {
+	Name           string
+	Total, Pending int64
+	Failed         int64
+	Cancelled      bool
+	Finished       bool
+	Created        int64 // unix
 }
 
 type failedJob struct {
@@ -151,6 +169,62 @@ func (s *sqlDB) Telescope(ctx context.Context, table, typ string, limit int) ([]
 			continue
 		}
 		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlDB) Migrations(ctx context.Context, table string) ([]string, int64, error) {
+	t, err := ident(table)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT migration, batch FROM "+t)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var names []string
+	var last int64
+	for rows.Next() {
+		var n string
+		var b int64
+		if err := rows.Scan(&n, &b); err != nil {
+			return nil, 0, err
+		}
+		names = append(names, n)
+		last = max(last, b)
+	}
+	return names, last, rows.Err()
+}
+
+func (s *sqlDB) Sessions(ctx context.Context, table string, since int64) (sessionStats, error) {
+	var st sessionStats
+	t, err := ident(table)
+	if err != nil {
+		return st, err
+	}
+	err = s.db.QueryRowContext(ctx, "SELECT COUNT(*), COALESCE(SUM(last_activity >= ?), 0), "+
+		"COUNT(DISTINCT CASE WHEN last_activity >= ? THEN user_id END) FROM "+t, since, since).Scan(&st.Total, &st.Active, &st.Users)
+	return st, err
+}
+
+func (s *sqlDB) Batches(ctx context.Context, table string, limit int) ([]batch, error) {
+	t, err := ident(table)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT name, total_jobs, pending_jobs, failed_jobs, cancelled_at IS NOT NULL, finished_at IS NOT NULL, created_at FROM "+t+" ORDER BY created_at DESC LIMIT ?", limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []batch
+	for rows.Next() {
+		var b batch
+		if err := rows.Scan(&b.Name, &b.Total, &b.Pending, &b.Failed, &b.Cancelled, &b.Finished, &b.Created); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
 	}
 	return out, rows.Err()
 }

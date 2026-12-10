@@ -3,6 +3,7 @@ package laravel
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,13 +19,16 @@ const (
 	idJobs     = "laravel.jobs"
 	idSchedule = "laravel.schedule"
 	idMail     = "laravel.mail"
+	idMigr     = "laravel.migrations"
+	idSessions = "laravel.sessions"
+	idBatches  = "laravel.batches"
 
 	dbRetry       = 30 * time.Second
 	dbDefaultEach = 5 * time.Second
 	queryWindow   = 400 // newest query entries folded into the "slowest queries" table
 )
 
-var dbWidgets = []string{idFailed, idRequests, idQueries, idJobs, idMail}
+var dbWidgets = []string{idFailed, idRequests, idQueries, idJobs, idMail, idMigr, idSessions, idBatches}
 
 func (p *poller) wantDB() bool { return p.want(dbWidgets...) || p.dbQueue(p.cur) }
 
@@ -111,6 +115,20 @@ func (p *poller) readDB(ctx context.Context, pr *project) {
 		default:
 			pr.failedTotal = total
 			p.emit(idFailed, failedTable(rows, p.loc, now))
+		}
+	}
+	if p.show[idMigr] || p.show[idApp] {
+		p.readMigrations(ctx, db, pr)
+	}
+	if p.show[idSessions] {
+		p.readSessions(ctx, db, now)
+	}
+	if p.show[idBatches] {
+		bs, err := db.Batches(ctx, p.cfg.String("batches_table", "job_batches"), max(p.cfg.Int("batches_limit", 10), 1))
+		if err != nil {
+			p.hint(idBatches, "job_batches table: "+describeDBErr(err))
+		} else {
+			p.emit(idBatches, batchesTable(bs, now))
 		}
 	}
 	if !p.want(idRequests, idQueries, idJobs, idSchedule, idMail) {
@@ -313,4 +331,88 @@ func addresses(v any) string {
 
 func (p *poller) emitSchedule(pr *project, now time.Time) {
 	p.emit(idSchedule, scheduleTable(pr.tasks, pr.teleSched, pr.hasTele, p.loc, now))
+}
+
+// readMigrations compares database/migrations with the rows of the migrations table.
+func (p *poller) readMigrations(ctx context.Context, db appDB, pr *project) {
+	ran, batchNo, err := db.Migrations(ctx, p.cfg.String("migrations_table", "migrations"))
+	if err != nil {
+		pr.pending = -1
+		p.hint(idMigr, "migrations table: "+describeDBErr(err))
+		return
+	}
+	pending := pendingMigrations(pr.dir, ran)
+	pr.pending, pr.batchNo = len(pending), batchNo
+	tb := module.TableData{Columns: cols("MIGRATION", "STATE")}
+	for _, m := range pending {
+		tb.Rows = append(tb.Rows, []module.Cell{cell(m), sevCell("pending", module.SevWarn)})
+	}
+	if len(pending) == 0 {
+		tb.Rows = [][]module.Cell{{cell(fmt.Sprintf("all %d migrations ran (batch %d)", len(ran), batchNo)), cell("")}}
+	}
+	p.emit(idMigr, tb)
+}
+
+// pendingMigrations lists the files in database/migrations the database has not run.
+func pendingMigrations(dir string, ran []string) []string {
+	done := make(map[string]bool, len(ran))
+	for _, r := range ran {
+		done[r] = true
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "database", "migrations", "*.php"))
+	sort.Strings(files)
+	var out []string
+	for _, f := range files {
+		n := strings.TrimSuffix(filepath.Base(f), ".php")
+		if !done[n] {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (p *poller) readSessions(ctx context.Context, db appDB, now time.Time) {
+	if d := get(p.cur.env, "", "SESSION_DRIVER"); d != "" && d != "database" {
+		p.emit(idSessions, module.StatData{Items: []module.KV{{Key: "sessions", Value: fmt.Sprintf("SESSION_DRIVER is %q; only the database driver is read", d)}}})
+		return
+	}
+	win := max(p.cfg.Duration("session_active", 5*time.Minute), time.Minute)
+	st, err := db.Sessions(ctx, p.cfg.String("session_table", "sessions"), now.Add(-win).Unix())
+	if err != nil {
+		p.emit(idSessions, module.StatData{Items: []module.KV{{Key: "sessions", Value: "sessions table: " + describeDBErr(err)}}})
+		return
+	}
+	p.emit(idSessions, module.StatData{Items: []module.KV{
+		{Key: "active (" + win.String() + ")", Value: strconv.FormatInt(st.Active, 10)},
+		{Key: "logged in", Value: strconv.FormatInt(st.Users, 10)},
+		{Key: "guests", Value: strconv.FormatInt(max(st.Active-st.Users, 0), 10)},
+		{Key: "stored", Value: strconv.FormatInt(st.Total, 10)},
+	}})
+}
+
+func batchesTable(bs []batch, now time.Time) module.TableData {
+	tb := module.TableData{Columns: cols("BATCH", ">DONE", ">FAILED", "STATE", ">STARTED")}
+	for _, b := range bs {
+		state, sev := "running", module.SevNone
+		switch {
+		case b.Cancelled:
+			state, sev = "cancelled", module.SevWarn
+		case b.Finished && b.Failed > 0:
+			state, sev = "finished with failures", module.SevError
+		case b.Finished:
+			state = "finished"
+		}
+		done := b.Total - b.Pending
+		pct := 0
+		if b.Total > 0 {
+			pct = int(done * 100 / b.Total)
+		}
+		failSev := module.SevNone
+		if b.Failed > 0 {
+			failSev = module.SevError
+		}
+		tb.Rows = append(tb.Rows, []module.Cell{cell(oneLine(b.Name, 50)), cell(fmt.Sprintf("%d/%d %d%%", done, b.Total, pct)),
+			sevCell(strconv.FormatInt(b.Failed, 10), failSev), sevCell(state, sev), cell(shortAgo(now.Sub(time.Unix(b.Created, 0))))})
+	}
+	return tb
 }

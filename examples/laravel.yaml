@@ -5,6 +5,10 @@ pages:
       - widgets: [laravel.app:2, laravel.levels, laravel.errors]
       - widgets: [laravel.exceptions:2, laravel.queues]
       - widgets: [laravel.log:2, laravel.workers]
+  - name: database               # read from the app's MySQL: no extra package needed
+    rows:
+      - widgets: [laravel.failed:2, laravel.migrations]
+      - widgets: [laravel.sessions, laravel.batches:2]
   - name: telescope                # needs Laravel Telescope (database driver)
     rows:
       - widgets: [laravel.requests:2, laravel.queries:2]

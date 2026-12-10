@@ -18,6 +18,9 @@ the outside**: it reads files, tails the log and asks Redis for queue sizes. It 
 | `laravel.workers` | table | running `queue:work`, `queue:listen`, `horizon`, `schedule:work`, `octane:start`, `reverb:start`, `pulse:*` of this project |
 | `laravel.failed` | table | the newest rows of `failed_jobs`: job, queue, first line of the exception (the count also shows in `laravel.app`) |
 | `laravel.schedule` | table | the scheduled tasks read from `app/Console/Kernel.php` and `routes/console.php` (command, when, flags); **with Telescope** also when each ran last |
+| `laravel.migrations` | table | migration files in `database/migrations` the database has not run (the count also shows in `laravel.app`) |
+| `laravel.sessions` | stat | active sessions, logged-in users, guests (`SESSION_DRIVER=database`) |
+| `laravel.batches` | table | the newest job batches: progress, failures, state (`job_batches` table) |
 | `laravel.requests` | table | **Telescope:** newest requests with method, URI, status and duration |
 | `laravel.queries` | table | **Telescope:** newest queries folded by statement, most total time first |
 | `laravel.jobs` | table | **Telescope:** newest jobs with status (failed in red) |
@@ -86,6 +89,11 @@ modules:
     failed_limit: 15
     telescope_table: telescope_entries
     telescope_limit: 15
+    migrations_table: migrations
+    session_table: sessions
+    session_active: 5m
+    batches_table: job_batches
+    batches_limit: 10
 ```
 
 ## Privacy

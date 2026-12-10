@@ -91,6 +91,9 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `laravel.queries` | table | Laravel Telescope: the newest queries folded by statement, most total time first | dev |
 | `laravel.jobs` | table | Laravel Telescope: the newest queued jobs with their status | dev |
 | `laravel.schedule` | table | The scheduled tasks read from app/Console/Kernel.php and routes/console.php; with Telescope also when each ran last | dev, prod |
+| `laravel.migrations` | table | Migration files not yet run (database/migrations against the migrations table) | dev |
+| `laravel.sessions` | stat | Active sessions, logged-in users and guests (SESSION_DRIVER=database) |  |
+| `laravel.batches` | table | The newest job batches: progress, failures and state |  |
 | `laravel.mail` | table | Laravel Telescope: the newest mails sent |  |
 
 ## logs
