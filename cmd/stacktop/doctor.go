@@ -10,12 +10,17 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/MindaugasR/stacktop/internal/config"
 	"github.com/MindaugasR/stacktop/internal/core"
 	"github.com/MindaugasR/stacktop/internal/layout"
 	"github.com/MindaugasR/stacktop/internal/services"
 )
+
+// doctorDetectTimeout is the time budget for all detectors under `doctor`;
+// start-up keeps core.DefaultDetectTimeout.
+const doctorDetectTimeout = 5 * time.Second
 
 // doctor prints what stacktop sees on this machine: the configuration it would
 // load, what each module detected, and whether the files it found are readable.
@@ -55,7 +60,9 @@ func doctor(w io.Writer, cfgPath, preset string) int {
 	}
 	svc := services.New(services.Options{})
 	defer func() { _ = svc.Close() }()
-	results := core.RunDetectors(context.Background(), reg, services.OSEnv{}, core.DefaultDetectTimeout)
+	// doctor is a diagnostic, not the start-up path: a slow machine or a busy CI
+	// runner should not turn a slow detector into a failure.
+	results := core.RunDetectors(context.Background(), reg, services.OSEnv{}, doctorDetectTimeout)
 	sort.Slice(results, func(i, j int) bool { return results[i].Module < results[j].Module })
 	found := map[string]bool{}
 
