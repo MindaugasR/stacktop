@@ -118,3 +118,24 @@ passed through stacktop's secret masking.
 
 Publish the port (`-p 127.0.0.1:6379:6379`) and set `addr`: see
 [`examples/redis-in-docker.yaml`](../../examples/redis-in-docker.yaml).
+
+## Check it against your server: `stacktop diag`
+
+```sh
+stacktop diag
+```
+
+sends every command the widgets use and prints one line per probe: the version,
+memory settings and, for each widget, whether the server (or your ACL user)
+allows it. The report contains no keys, values or client addresses, so it is
+safe to paste into an issue. A restricted ACL user needs `+info +client|list
++slowlog +pubsub +scan +xinfo`.
+
+## How this module is tested
+
+Besides unit tests, `go test -tags integration ./modules/redis` starts real
+servers (Redis 5, 7 and 8) in throwaway containers, loads keys, a stream with a
+consumer group, a subscriber and slow commands, and checks every widget with
+full access, as an ACL user and as one that is allowed almost nothing, and with
+a wrong password. `examples/redis-demo/demo.sh up` starts one such server with
+traffic so you can look at the dashboard yourself.
