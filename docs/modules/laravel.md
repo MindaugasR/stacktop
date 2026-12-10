@@ -17,10 +17,10 @@ the outside**: it reads files, tails the log and asks Redis for queue sizes. It 
 | `laravel.queue` | sparkline | ready jobs in all queues over time |
 | `laravel.workers` | table | running `queue:work`, `queue:listen`, `horizon`, `schedule:work`, `octane:start`, `reverb:start`, `pulse:*` of this project |
 | `laravel.failed` | table | the newest rows of `failed_jobs`: job, queue, first line of the exception (the count also shows in `laravel.app`) |
+| `laravel.schedule` | table | the scheduled tasks read from `app/Console/Kernel.php` and `routes/console.php` (command, when, flags); **with Telescope** also when each ran last |
 | `laravel.requests` | table | **Telescope:** newest requests with method, URI, status and duration |
 | `laravel.queries` | table | **Telescope:** newest queries folded by statement, most total time first |
 | `laravel.jobs` | table | **Telescope:** newest jobs with status (failed in red) |
-| `laravel.schedule` | table | **Telescope:** newest scheduled task runs |
 | `laravel.mail` | table | **Telescope:** newest mails sent |
 
 The log is read from the newest `storage/logs/*.log` (so `daily` channels roll over at midnight).
@@ -33,6 +33,16 @@ The last megabyte is read at start so the exception and level widgets are not em
 and no worker on this machine is highlighted (workers may run elsewhere; then ignore it).
 
 `QUEUE_CONNECTION=database` is read from the `jobs` table (ready, delayed, reserved per queue).
+
+## Schedule
+
+Without any package: the scheduler is read from the PHP source (`$schedule->command('x')->dailyAt('03:00')`,
+`Schedule::job(...)`, `->call(...)`, `->cron(...)`, `withoutOverlapping`, `onOneServer`, ...). It is a
+best-effort reading, not a PHP parser: tasks created in loops or from config are missed. `laravel.app`
+also says what runs the scheduler: a `schedule:work` process or a `schedule:run` cron entry
+(`/etc/crontab`, `/etc/cron.d`, crontabs you can read); cron of other users or of a container is not
+visible. When a database widget is on the page and Telescope is installed, the table also shows when
+each task last ran.
 
 ## Database (failed jobs, database queue, Telescope)
 

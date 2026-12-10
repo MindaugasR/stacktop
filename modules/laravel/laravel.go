@@ -78,7 +78,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 		w(idRequests, "requests (telescope)", module.Table, "Laravel Telescope: the newest requests with method, URI, status and duration", []string{"dev"}),
 		w(idQueries, "slow queries (telescope)", module.Table, "Laravel Telescope: the newest queries folded by statement, most total time first", []string{"dev"}),
 		w(idJobs, "jobs (telescope)", module.Table, "Laravel Telescope: the newest queued jobs with their status", []string{"dev"}),
-		w(idSchedule, "schedule (telescope)", module.Table, "Laravel Telescope: the newest scheduled task runs", nil),
+		w(idSchedule, "schedule", module.Table, "The scheduled tasks read from app/Console/Kernel.php and routes/console.php; with Telescope also when each ran last", []string{"dev", "prod"}),
 		w(idMail, "mail (telescope)", module.Table, "Laravel Telescope: the newest mails sent", nil),
 	}
 }
@@ -206,6 +206,9 @@ type project struct {
 	hasTele     bool
 	teleChecked time.Time
 	failedTotal int64 // -1 when unknown
+	tasks       []task
+	tasksRead   time.Time
+	teleSched   []teleEntry
 }
 
 type poller struct {
@@ -341,8 +344,14 @@ func (p *poller) tick(ctx context.Context) {
 		pr.workers = len(workers)
 		p.emit(idWorkers, workersTable(workers))
 	}
+	if p.want(idSchedule, idApp) && time.Since(pr.tasksRead) > 10*time.Second {
+		pr.tasks, pr.tasksRead = readSchedule(dir), time.Now()
+	}
 	if p.wantDB() {
 		p.readDB(ctx, pr)
+	}
+	if p.show[idSchedule] {
+		p.emitSchedule(pr, now)
 	}
 	if p.show[idApp] {
 		p.emit(idApp, p.appStat(pr, workers))
@@ -554,6 +563,13 @@ func (p *poller) appStat(pr *project, workers []workerGroup) module.StatData {
 	}
 	if len(cached) > 0 {
 		add("cached", strings.Join(cached, ", "))
+	}
+	if seen := schedulerSeen(pr.dir, workers); len(pr.tasks) > 0 || seen != "" {
+		if seen == "" {
+			add("scheduler", fmt.Sprintf("%d tasks; no schedule:work or cron entry seen here (cron of other users or a container is invisible)", len(pr.tasks)))
+		} else {
+			add("scheduler", fmt.Sprintf("%d tasks, run by %s", len(pr.tasks), seen))
+		}
 	}
 	if p.want(idWorkers, idApp) {
 		kv := module.KV{Key: "workers", Value: workerSummary(workers)}

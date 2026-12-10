@@ -87,10 +87,6 @@ func TestTelescopeTables(t *testing.T) {
 	if clock("2026-12-01 08:00:00", loc, now) != "12-01 08:00" {
 		t.Error("old rows should show the date")
 	}
-	s := scheduleTable([]teleEntry{{Content: map[string]any{"command": "queue:prune-batches", "expression": "0 * * * *"}}}, loc, now)
-	if s.Rows[0][2].Text != "queue:prune-batches" {
-		t.Errorf("%+v", s.Rows)
-	}
 	if f := failedTable(nil, loc, now); len(f.Rows) != 1 {
 		t.Errorf("%+v", f.Rows)
 	}

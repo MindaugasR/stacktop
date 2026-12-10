@@ -24,7 +24,7 @@ const (
 	queryWindow   = 400 // newest query entries folded into the "slowest queries" table
 )
 
-var dbWidgets = []string{idFailed, idRequests, idQueries, idJobs, idSchedule, idMail}
+var dbWidgets = []string{idFailed, idRequests, idQueries, idJobs, idMail}
 
 func (p *poller) wantDB() bool { return p.want(dbWidgets...) || p.dbQueue(p.cur) }
 
@@ -122,7 +122,7 @@ func (p *poller) readDB(ctx context.Context, pr *project) {
 		pr.hasTele, _ = db.HasTable(ctx, table)
 	}
 	if !pr.hasTele {
-		for _, id := range []string{idRequests, idQueries, idJobs, idSchedule, idMail} {
+		for _, id := range []string{idRequests, idQueries, idJobs, idMail} {
 			p.hint(id, "Laravel Telescope is not installed here (no "+table+" table)")
 		}
 		return
@@ -138,7 +138,10 @@ func (p *poller) readDB(ctx context.Context, pr *project) {
 		p.telescope(ctx, db, table, "job", limit, idJobs, func(es []teleEntry) module.WidgetData { return jobsTable(es, p.loc, now) })
 	}
 	if p.show[idSchedule] {
-		p.telescope(ctx, db, table, "schedule", limit, idSchedule, func(es []teleEntry) module.WidgetData { return scheduleTable(es, p.loc, now) })
+		if es, err := db.Telescope(ctx, table, "schedule", 200); err == nil {
+			pr.teleSched = es
+			p.emitSchedule(pr, now)
+		}
 	}
 	if p.show[idMail] {
 		p.telescope(ctx, db, table, "mail", limit, idMail, func(es []teleEntry) module.WidgetData { return mailTable(es, p.loc, now) })
@@ -277,19 +280,6 @@ func jobsTable(es []teleEntry, loc *time.Location, now time.Time) module.TableDa
 	return tb
 }
 
-func scheduleTable(es []teleEntry, loc *time.Location, now time.Time) module.TableData {
-	tb := module.TableData{Columns: cols("RAN", "EXPRESSION", "COMMAND")}
-	for _, e := range es {
-		c := e.Content
-		name := str(c, "command")
-		if d := str(c, "description"); d != "" {
-			name += "  (" + d + ")"
-		}
-		tb.Rows = append(tb.Rows, []module.Cell{cell(clock(e.Created, loc, now)), cell(str(c, "expression")), cell(oneLine(name, 120))})
-	}
-	return tb
-}
-
 func mailTable(es []teleEntry, loc *time.Location, now time.Time) module.TableData {
 	tb := module.TableData{Columns: cols("TIME", "TO", "SUBJECT", "MAILABLE")}
 	for _, e := range es {
@@ -319,4 +309,8 @@ func addresses(v any) string {
 		out = append(out, t)
 	}
 	return strings.Join(out, ", ")
+}
+
+func (p *poller) emitSchedule(pr *project, now time.Time) {
+	p.emit(idSchedule, scheduleTable(pr.tasks, pr.teleSched, pr.hasTele, p.loc, now))
 }

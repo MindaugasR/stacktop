@@ -90,7 +90,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `laravel.requests` | table | Laravel Telescope: the newest requests with method, URI, status and duration | dev |
 | `laravel.queries` | table | Laravel Telescope: the newest queries folded by statement, most total time first | dev |
 | `laravel.jobs` | table | Laravel Telescope: the newest queued jobs with their status | dev |
-| `laravel.schedule` | table | Laravel Telescope: the newest scheduled task runs |  |
+| `laravel.schedule` | table | The scheduled tasks read from app/Console/Kernel.php and routes/console.php; with Telescope also when each ran last | dev, prod |
 | `laravel.mail` | table | Laravel Telescope: the newest mails sent |  |
 
 ## logs

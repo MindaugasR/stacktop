@@ -230,7 +230,7 @@ func (g *gen) snapshots(now time.Time) {
 		[]string{"search-indexer", "events", "9", "3841120", "3841177", "57"}, []string{"mailer", "emails", "0", "137402", "137406", "4"}))
 
 	g.emit("laravel.app", stat("app", "Shop", "env", "production", "debug", "off", "url", "https://shop.example.com", "laravel", "11.31.0 (horizon, livewire, sanctum)",
-		"database", "mysql @ db:3306/shop", "failed jobs", "3", "queue", "redis", "cache", "redis", "session", "redis", "log", "daily", "cached", "config, routes, events",
+		"database", "mysql @ db:3306/shop", "failed jobs", "3", "scheduler", "4 tasks, run by schedule:work", "queue", "redis", "cache", "redis", "session", "redis", "log", "daily", "cached", "config, routes, events",
 		"workers", "horizon ×1, queue:work --queue=emails ×2, schedule:work ×1"))
 	g.emit("laravel.levels", stat("error", "7", "warning", "31", "info", "412", "critical", "1"))
 	g.emit("laravel.exceptions", sev(tbl([]string{"LEVEL", ">COUNT", ">LAST", "WHAT"},
@@ -280,8 +280,9 @@ func (g *gen) snapshots(now time.Time) {
 			}
 			return module.SevNone
 		}))
-	g.emit("laravel.schedule", tbl([]string{"RAN", "EXPRESSION", "COMMAND"},
-		[]string{"14:05:00", "* * * * *", "queue:work --stop-when-empty"}, []string{"14:00:00", "0 * * * *", "reports:hourly"}, []string{"03:00:00", "0 3 * * *", "backup:run"}))
+	g.emit("laravel.schedule", tbl([]string{"COMMAND", "WHEN", "FLAGS", "LAST RAN"},
+		[]string{"queue:prune-batches", "daily", "", "00:00:01"}, []string{"reports:hourly", "hourly", "no overlap", "14:00:02"},
+		[]string{"SyncStock", "every five minutes", "", "14:05:00"}, []string{"backup:run", "daily at 03:00", "one server", "03:00:04"}))
 	g.emit("laravel.mail", tbl([]string{"TIME", "TO", "SUBJECT", "MAILABLE"},
 		[]string{"14:04:12", "anna@example.com", "Your invoice #8123", "InvoiceMail"}, []string{"13:51:40", "tom@example.com", "Welcome to Shop", "WelcomeMail"}))
 
