@@ -189,6 +189,27 @@ func TestStatementsRedactUtilityLiterals(t *testing.T) {
 	}
 }
 
+// The UI keeps every column at the widest it has ever been, so a message must
+// not make a narrow column wide: it goes in a column that is wide anyway.
+func TestMessagesKeepTheColumnLayout(t *testing.T) {
+	rec := start(t, newFake(), idStats, idQueries, idLocks)
+	waitFor(t, "tables", func() bool { return rec.last(idQueries) != nil && rec.last(idLocks) != nil })
+	for _, tc := range []struct {
+		id   string
+		wide int
+	}{{idQueries, 6}, {idLocks, 2}} {
+		td := rec.last(tc.id).(module.TableData)
+		if len(td.Columns) < 6 {
+			t.Fatalf("%s: an empty table lost its columns: %v", tc.id, td.Columns)
+		}
+		for i, c := range td.Rows[0] {
+			if (i == tc.wide) != (c.Text != "") {
+				t.Errorf("%s: the message is in column %d, want %d", tc.id, i, tc.wide)
+			}
+		}
+	}
+}
+
 func TestOldServerIsRefused(t *testing.T) {
 	f := newFake()
 	f.vars["server_version_num"], f.vars["server_version"] = "110022", "11.22"

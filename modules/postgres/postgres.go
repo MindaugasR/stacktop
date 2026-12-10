@@ -374,17 +374,34 @@ func (s *session) emitStats(up time.Duration, uerr error, sess sessionCounts, se
 
 // ---- tables ----
 
-func message(col, text string) module.TableData {
-	return module.TableData{Columns: []module.Column{{Title: col}}, Rows: [][]module.Cell{{{Text: text, Severity: module.SevWarn}}}}
+// Column sets. A table that has nothing to show keeps its columns and puts the
+// message in the last one: the UI never lets a column shrink, so a message in
+// the first column of a one-column table would leave a wide gap there for good.
+var (
+	queryCols = []module.Column{{Title: "PID", Align: module.AlignRight}, {Title: "USER"}, {Title: "DB"}, {Title: "TIME", Align: module.AlignRight},
+		{Title: "STATE"}, {Title: "WAIT"}, {Title: "QUERY"}}
+	lockCols = []module.Column{{Title: "WAIT", Align: module.AlignRight}, {Title: "WAITING PID", Align: module.AlignRight}, {Title: "WAITING QUERY"},
+		{Title: "BLOCKED BY", Align: module.AlignRight}, {Title: "HOLDER STATE"}, {Title: "HOLDER QUERY"}}
+	statementCols = []module.Column{{Title: "STATEMENT"}, {Title: "CALLS", Align: module.AlignRight}, {Title: "MEAN", Align: module.AlignRight},
+		{Title: "TOTAL", Align: module.AlignRight}, {Title: "ROWS", Align: module.AlignRight}, {Title: "CACHE", Align: module.AlignRight}}
+	tableCols = []module.Column{{Title: "TABLE"}, {Title: "SIZE", Align: module.AlignRight}, {Title: "ROWS", Align: module.AlignRight},
+		{Title: "DEAD", Align: module.AlignRight}, {Title: "SEQ SCANS", Align: module.AlignRight}, {Title: "IDX SCANS", Align: module.AlignRight}, {Title: "VACUUMED"}}
+)
+
+// note is a table with one line of text and no data, in the column that
+// should carry it.
+func note(cols []module.Column, at int, text string, sev module.Severity) module.TableData {
+	row := make([]module.Cell, len(cols))
+	row[at].Text, row[at].Severity = text, sev
+	return module.TableData{Columns: cols, Rows: [][]module.Cell{row}}
 }
 
 func (s *session) queryTable(bs []backend, err error) module.TableData {
 	if err != nil {
-		return message("QUERY", "cannot read pg_stat_activity: "+fmtErr(err))
+		return note(queryCols, 6, "cannot read pg_stat_activity: "+fmtErr(err), module.SevWarn)
 	}
 	redactSQL := s.m.rt.Config.Bool("redact_literals", true)
-	td := module.TableData{Columns: []module.Column{{Title: "PID", Align: module.AlignRight}, {Title: "USER"}, {Title: "DB"},
-		{Title: "TIME", Align: module.AlignRight}, {Title: "STATE"}, {Title: "WAIT"}, {Title: "QUERY"}}}
+	td := module.TableData{Columns: queryCols}
 	hidden := 0
 	for i, b := range bs {
 		if i >= 50 {
@@ -413,7 +430,7 @@ func (s *session) queryTable(bs []backend, err error) module.TableData {
 		}
 	}
 	if len(td.Rows) == 0 {
-		return module.TableData{Columns: []module.Column{{Title: "QUERY"}}, Rows: [][]module.Cell{{{Text: "nothing is running right now"}}}}
+		return note(queryCols, 6, "nothing is running right now", module.SevNone)
 	}
 	if hidden > 0 {
 		td.Rows = append(td.Rows, []module.Cell{{}, {}, {}, {}, {}, {}, {Text: fmt.Sprintf("%d statement(s) of other roles are hidden: GRANT pg_monitor TO this user", hidden), Severity: module.SevWarn}})
@@ -423,10 +440,10 @@ func (s *session) queryTable(bs []backend, err error) module.TableData {
 
 func (s *session) lockTable(ls []lockWait, err error) module.TableData {
 	if err != nil {
-		return message("WAITING", "cannot read lock waits: "+fmtErr(err))
+		return note(lockCols, 2, "cannot read lock waits: "+fmtErr(err), module.SevWarn)
 	}
 	if len(ls) == 0 {
-		return module.TableData{Columns: []module.Column{{Title: "WAITING"}}, Rows: [][]module.Cell{{{Text: "no session is waiting for a lock"}}}}
+		return note(lockCols, 2, "no session is waiting for a lock", module.SevNone)
 	}
 	redactSQL := s.m.rt.Config.Bool("redact_literals", true)
 	prep := func(q string) string {
@@ -435,8 +452,7 @@ func (s *session) lockTable(ls []lockWait, err error) module.TableData {
 		}
 		return s.m.rt.Services.Mask(oneLine(q, 120))
 	}
-	td := module.TableData{Columns: []module.Column{{Title: "WAIT", Align: module.AlignRight}, {Title: "WAITING PID", Align: module.AlignRight}, {Title: "WAITING QUERY"},
-		{Title: "BLOCKED BY", Align: module.AlignRight}, {Title: "HOLDER STATE"}, {Title: "HOLDER QUERY"}}}
+	td := module.TableData{Columns: lockCols}
 	for _, l := range ls {
 		sev := sevIf(l.WaitSecs >= 5, module.SevWarn)
 		if l.WaitSecs >= 30 {
@@ -450,13 +466,12 @@ func (s *session) lockTable(ls []lockWait, err error) module.TableData {
 
 func (s *session) statementTable(st []statement, err error) module.TableData {
 	if err != nil {
-		return message("STATEMENT", describeStatementsErr(err, s.vars["shared_preload_libraries"]))
+		return note(statementCols, 0, describeStatementsErr(err, s.vars["shared_preload_libraries"]), module.SevWarn)
 	}
 	if len(st) == 0 {
-		return message("STATEMENT", "pg_stat_statements has recorded nothing for this database yet")
+		return note(statementCols, 0, "pg_stat_statements has recorded nothing for this database yet", module.SevWarn)
 	}
-	td := module.TableData{Columns: []module.Column{{Title: "STATEMENT"}, {Title: "CALLS", Align: module.AlignRight},
-		{Title: "MEAN", Align: module.AlignRight}, {Title: "TOTAL", Align: module.AlignRight}, {Title: "ROWS", Align: module.AlignRight}, {Title: "CACHE", Align: module.AlignRight}}}
+	td := module.TableData{Columns: statementCols}
 	redactSQL := s.m.rt.Config.Bool("redact_literals", true)
 	for _, x := range st {
 		if redactSQL { // the server normalises queries, but not utility statements: CREATE ROLE … PASSWORD 'x' keeps its literal
@@ -512,13 +527,12 @@ func databaseTable(dbs []dbStat) module.TableData {
 
 func tableTable(ts []tableStat, err error) module.TableData {
 	if err != nil {
-		return message("TABLE", "cannot read pg_stat_user_tables: "+fmtErr(err))
+		return note(tableCols, 0, "cannot read pg_stat_user_tables: "+fmtErr(err), module.SevWarn)
 	}
 	if len(ts) == 0 {
-		return message("TABLE", "this database has no user tables (set modules.postgres.dbname to look at another one)")
+		return note(tableCols, 0, "this database has no user tables (set modules.postgres.dbname to look at another one)", module.SevWarn)
 	}
-	td := module.TableData{Columns: []module.Column{{Title: "TABLE"}, {Title: "SIZE", Align: module.AlignRight}, {Title: "ROWS", Align: module.AlignRight},
-		{Title: "DEAD", Align: module.AlignRight}, {Title: "SEQ SCANS", Align: module.AlignRight}, {Title: "IDX SCANS", Align: module.AlignRight}, {Title: "VACUUMED"}}}
+	td := module.TableData{Columns: tableCols}
 	for _, t := range ts {
 		name := t.Table
 		if t.Schema != "public" {
