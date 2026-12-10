@@ -440,3 +440,21 @@ func TestNonRedisQueueIsExplained(t *testing.T) {
 		t.Errorf("%q", txt)
 	}
 }
+
+// A plain message keeps its JSON context in the log widget, but exceptions
+// still group by the message alone.
+func TestContextStaysInTheLogLineButNotInTheGroupKey(t *testing.T) {
+	a := &assembler{loc: time.UTC}
+	a.feed(`[2026-12-10 08:29:01] testing.DEBUG: Request {"url":"https://x.test/api","method":"GET"} {"uid":"abc"}`)
+	e := a.flush()
+	if e.Message != "Request" || !strings.Contains(e.text(), `Request {"url":"https://x.test/api","method":"GET"} {"uid":"abc"}`) {
+		t.Errorf("%q / %q", e.Message, e.text())
+	}
+	a.feed(`[2026-12-10 08:29:02] testing.WARNING: Skipping wins {"id":1}`)
+	e2 := a.flush()
+	a.feed(`[2026-12-10 08:29:03] testing.WARNING: Skipping wins {"id":2}`)
+	e3 := a.flush()
+	if e2.Message != e3.Message {
+		t.Errorf("different contexts must not split a group: %q vs %q", e2.Message, e3.Message)
+	}
+}
