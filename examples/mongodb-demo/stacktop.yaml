@@ -1,0 +1,22 @@
+# For examples/mongodb-demo/demo.sh: a MongoDB in a container on 127.0.0.1:57017.
+# The user 'stacktop' only has clusterMonitor and read on shop, the way a real
+# monitoring login should.
+pages:
+  - name: mongodb
+    rows:
+      - widgets: [mongodb.stats, mongodb.operations:2]
+      - widgets: [mongodb.slow]
+      - widgets: [mongodb.ops, mongodb.connections]
+  - name: more
+    rows:
+      - widgets: [mongodb.databases, mongodb.collections]
+      - widgets: [mongodb.replication]
+
+modules:
+  mongodb:
+    host: 127.0.0.1
+    port: 57017
+    user: stacktop
+    password: stacktop
+    auth_source: admin
+    dbname: shop

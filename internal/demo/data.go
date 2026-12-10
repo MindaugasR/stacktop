@@ -77,6 +77,10 @@ func (g *gen) points(time.Time) {
 	g.spark("postgres.tps", fmt.Sprintf("%.0f transactions/s", pgt), pgt, "/s")
 	pgc := g.wave(64, 20, 70, 0.3)
 	g.spark("postgres.connections", fmt.Sprintf("%.0f connections", pgc), pgc, "")
+	mgo := g.wave(1400, 600, 38, 0.5)
+	g.spark("mongodb.ops", fmt.Sprintf("%.0f operations/s", mgo), mgo, "/s")
+	mgc := g.wave(140, 40, 60, 0.3)
+	g.spark("mongodb.connections", fmt.Sprintf("%.0f connections", mgc), mgc, "")
 	act := g.wave(6, 4, 33, 0)
 	g.spark("phpfpm.active", fmt.Sprintf("%.0f busy", act), act, "")
 	rr := g.wave(38, 20, 50, 0.4)
@@ -309,6 +313,26 @@ func (g *gen) snapshots(now time.Time) {
 	g.emit("laravel.mail", tbl([]string{"TIME", "TO", "SUBJECT", "MAILABLE"},
 		[]string{"14:04:12", "anna@example.com", "Your invoice #8123", "InvoiceMail"}, []string{"13:51:40", "tom@example.com", "Welcome to Shop", "WelcomeMail"}))
 
+	g.emit("mongodb.stats", stat("server", "MongoDB 7.0.14 (primary of rs0)", "uptime", "31d 2h 5m",
+		"operations", fmt.Sprintf("%.0f/s  (query 820, insert 210, update 190, delete 12, getmore 40, command 120)", g.wave(1400, 600, 38, 0.5)),
+		"connections", "140 open, 51060 available", "cache", "9.8 GB of 14.0 GB (70%), 410.2 MB dirty", "memory", "11.2 GB resident",
+		"network", "in 1.2 MB/s, out 6.8 MB/s", "cursors", "12 open, 0 timed out"))
+	g.emit("mongodb.operations", tbl([]string{">OPID", "USER", "CLIENT", "OP", "NAMESPACE", ">TIME", "PLAN", "COMMAND"},
+		[]string{"88121", "shop", "10.0.0.5:51822", "command", "shop.orders", "7.4s", "COLLSCAN", "{aggregate: orders, pipeline: [{$match: {created: {$gt: ?}}}, {$group: {_id: ?, total: {$sum: ?}}}]}"},
+		[]string{"88140", "shop", "10.0.0.9:40112", "update", "shop.stock", "0.9s", "IXSCAN { sku: 1 }", "{update: stock, updates: [{q: {sku: ?}, u: {$inc: {qty: ?}}}]}"},
+		[]string{"88155", "shop", "10.0.0.5:51830", "query", "shop.customers", "0.1s", "IXSCAN { _id: 1 }", "{find: customers, filter: {_id: ?}}"}))
+	g.emit("mongodb.slow", tbl([]string{"TIME", ">MS", "OP", "NAMESPACE", "PLAN", ">EXAMINED/RETURNED", "USER", "COMMAND"},
+		[]string{"14:04:12", "7412", "command", "shop.orders", "COLLSCAN", "12000000/48", "shop@admin", "{aggregate: orders, pipeline: [{$match: {created: {$gt: ?}}}, {$group: {_id: ?, total: {$sum: ?}}}]}"},
+		[]string{"14:03:51", "1820", "query", "shop.orders", "COLLSCAN", "12000000/1", "shop@admin", "{find: orders, filter: {email: ?}}"},
+		[]string{"14:03:20", "240", "update", "shop.stock", "IXSCAN { sku: 1 }", "1/1", "shop@admin", "{update: stock, updates: [{q: {sku: ?}, u: {$inc: {qty: ?}}}]}"}))
+	g.emit("mongodb.databases", tbl([]string{"DATABASE", ">SIZE ON DISK"},
+		[]string{"shop", "148.2 GB"}, []string{"analytics", "12.4 GB"}, []string{"admin", "100.0 KB"}, []string{"local", "9.1 GB"}))
+	g.emit("mongodb.collections", tbl([]string{"COLLECTION", ">DOCUMENTS", ">DATA", ">STORAGE", ">INDEXES", ">AVG DOC"},
+		[]string{"shop.order_items", "48200000", "31.0 GB", "18.2 GB", "6.1 GB (3)", "672 B"},
+		[]string{"shop.orders", "12000000", "9.4 GB", "5.1 GB", "2.2 GB (4)", "820 B"},
+		[]string{"shop.customers", "810000", "300.0 MB", "180.0 MB", "96.0 MB (2)", "388 B"}))
+	g.emit("mongodb.replication", stat("set", "rs0", "mongo-1:27017 (this node)", "primary", "mongo-2:27017", "secondary, 0ms behind",
+		"mongo-3:27017", "secondary, 1.0s behind", "oplog window", "31h 12m (how long a member may be away and still catch up)"))
 	g.emit("postgres.stats", stat("server", "PostgreSQL 16.3", "uptime", "12d 4h 10m", "transactions", fmt.Sprintf("%.0f/s  (rollbacks 0.4/s)", g.wave(920, 400, 42, 0.5)),
 		"cache hit rate", "99.2%", "deadlocks", "0", "temp files", "14  (310.0 MB written)", "connections", "64 of 200  (6 active, 1 idle in transaction, 57 idle)",
 		"idle in transaction", "1 (can hold locks and block vacuum)"))
