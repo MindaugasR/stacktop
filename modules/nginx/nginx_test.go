@@ -464,3 +464,33 @@ func TestStartAutoValuesFallBackToDefaults(t *testing.T) {
 		t.Errorf("%+v", r.stat)
 	}
 }
+
+// In a container the logs are links to stdout: the widgets must say so
+// instead of waiting for data forever.
+func TestStdoutLogsAreExplained(t *testing.T) {
+	svc := services.New(services.Options{})
+	defer svc.Close()
+	r := newRec()
+	m := New()
+	rt := module.Runtime{
+		Config:  module.Config{"access_log": "/dev/null", "error_log": "/dev/null", "log_format": loadedTemplate(t)},
+		Widgets: []string{"nginx.requests", "nginx.status", "nginx.errors"},
+		Emit:    r, Services: svc, Log: module.NopLogger{},
+	}
+	if err := m.Start(context.Background(), rt); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+	req, _ := r.get("nginx.requests")
+	if tb, ok := req.(module.TableData); !ok || !strings.Contains(tb.Rows[0][0].Text, "not a regular file") || !strings.Contains(tb.Rows[0][0].Text, "modules.nginx.access_log") {
+		t.Errorf("%+v", req)
+	}
+	st, _ := r.get("nginx.status")
+	if sd, ok := st.(module.StatData); !ok || sd.Items[0].Severity != module.SevWarn {
+		t.Errorf("%+v", st)
+	}
+	le, _ := r.get("nginx.errors")
+	if ll, ok := le.(module.LogLine); !ok || !strings.Contains(ll.Text, "error_log") {
+		t.Errorf("%+v", le)
+	}
+}

@@ -33,6 +33,21 @@ The default `combined` log format has no timing. Add `$request_time` to `log_for
 `stacktop doctor` says `not a regular file -> /dev/stdout` when this is the case: the image links
 `/var/log/nginx/access.log` to the container's stdout, and stacktop cannot read another process's stdout.
 
+Keep the stdout log (`kubectl logs` still works) and write a second copy to a file. In the
+`http` or `server` block of nginx.conf:
+
+    access_log /var/log/nginx/access.log main;            # as before (stdout)
+    access_log /var/log/nginx/access-file.log main;       # new: a real file
+
+then `nginx -s reload` and point stacktop at the file:
+
+    modules:
+      nginx:
+        access_log: /var/log/nginx/access-file.log
+
+Do the same for `error_log` if you want the errors panel (`error_log /var/log/nginx/error-file.log warn;`
+in the main context). Rotate or truncate these files, or they grow without limit inside the container.
+
 The official image writes its logs to stdout, which cannot be read. Mount a folder for
 `/var/log/nginx` and point `modules.nginx.access_log` at it:
 [example](../examples/nginx-in-docker.yaml).
