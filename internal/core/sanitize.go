@@ -1,17 +1,25 @@
 package core
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-// cleanText makes a log line safe to draw. Binary bytes (a gzip body some
-// application wrote into its log) would otherwise print as garbage, and
-// control characters can move the cursor or recolour the terminal.
-// Invalid UTF-8 and control characters become U+FFFD; a line where an eighth or
-// more is such bytes is replaced by a short note.
+// ctrlEscape is a control character written as JSON text: \u0000 .. \u001f.
+// A binary body (a gzip stream) that an application json-encodes into its log
+// is mostly these and a few bytes that are not UTF-8.
+var ctrlEscape = regexp.MustCompile(`\\u00[01][0-9a-fA-F]`)
+
+// cleanText makes a log line safe to draw. Binary data in a log (a gzip body
+// some application wrote into it) would print as garbage, and control
+// characters can move the cursor or recolour the terminal.
+//
+// Control characters and invalid UTF-8 become U+FFFD. When enough of a line is
+// such garbage (or \u00xx control escapes) it is binary: the readable start is
+// kept and the rest is replaced by a note.
 func cleanText(s string) string {
 	clean := true
 	for i := 0; i < len(s); i++ {
@@ -20,27 +28,50 @@ func cleanText(s string) string {
 			break
 		}
 	}
-	if clean {
+	if clean && !strings.Contains(s, `\u00`) {
 		return s
 	}
+	// positions of garbage: bad bytes, control characters, control escapes
+	var marks []int
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if (r == utf8.RuneError && n <= 1) || (unicode.IsControl(r) && r != '\t') {
+			marks = append(marks, i)
+		}
+		i += n
+	}
+	for _, loc := range ctrlEscape.FindAllStringIndex(s, -1) {
+		marks = append(marks, loc[0])
+	}
+	if len(marks) >= 4 && len(marks)*16 > len(s) {
+		first := marks[0]
+		for _, m := range marks {
+			first = min(first, m)
+		}
+		head := strings.TrimRight(clean0(s[:first]), " ")
+		note := "\u2039binary data, " + strconv.Itoa(len(s)-first) + " bytes\u203a"
+		if head == "" {
+			return note
+		}
+		return head + " " + note
+	}
+	return clean0(s)
+}
+
+// clean0 replaces control characters and invalid UTF-8 by U+FFFD and tabs by a space.
+func clean0(s string) string {
 	var b strings.Builder
-	bad, total := 0, 0
 	for len(s) > 0 {
 		r, n := utf8.DecodeRuneInString(s)
-		total++
 		switch {
-		case r == utf8.RuneError && n <= 1, unicode.IsControl(r) && r != '\t', r == 0x1b:
-			bad++
-			b.WriteRune(unicode.ReplacementChar)
 		case r == '\t':
 			b.WriteByte(' ')
+		case (r == utf8.RuneError && n <= 1) || unicode.IsControl(r):
+			b.WriteRune(unicode.ReplacementChar)
 		default:
 			b.WriteRune(r)
 		}
 		s = s[n:]
-	}
-	if total >= 8 && bad >= 3 && bad*8 > total { // an eighth of the line is garbage: it is binary, not text
-		return "\u2039binary data, " + strconv.Itoa(total) + " bytes\u203a"
 	}
 	return b.String()
 }

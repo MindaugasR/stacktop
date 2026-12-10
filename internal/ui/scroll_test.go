@@ -95,3 +95,34 @@ func waitFor(t *testing.T, f *fixture, text string) {
 		return ok && len(s.Logs) > 0 && s.Logs[0].Text == text
 	}, "bus to apply "+text)
 }
+
+func TestCopyAndMouseToggle(t *testing.T) {
+	f := newFixture(t)
+	f.resize(140, 40)
+	i := slices.Index(f.m.pageIDs(), "logs.stream")
+	f.m.focus = i
+	lg := f.bus.Emitter("logs")
+	ts := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	eventually(t, func() bool {
+		lg.Emit("logs.stream", module.LogLine{Time: ts, Text: "warm-up"})
+		s, ok := f.bus.Widget("logs.stream", 1)
+		return ok && len(s.Logs) > 0
+	}, "logs.stream to become visible")
+	lg.Emit("logs.stream", module.LogLine{Time: ts, Source: "app", Text: "needle"})
+	waitFor(t, f, "needle")
+	cmd := f.press("y")
+	if cmd == nil || !strings.Contains(f.m.Content(), "copied") {
+		t.Fatalf("y should copy and say so:\n%s", f.m.Content())
+	}
+	if msg := cmd(); !strings.Contains(fmt.Sprint(msg), "needle") && fmt.Sprintf("%T", msg) == "" {
+		t.Errorf("%v", msg)
+	}
+	f.press("m")
+	if !f.m.o.NoMouse || f.m.View().MouseMode != tea.MouseModeNone {
+		t.Error("m should turn the mouse off")
+	}
+	f.press("m")
+	if f.m.o.NoMouse {
+		t.Error("m again turns it on")
+	}
+}

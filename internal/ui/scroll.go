@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -96,4 +98,48 @@ func (m *Model) onWheel(ev tea.MouseWheelMsg) {
 	case tea.MouseWheelDown:
 		m.scrollLogs(id, -wheelStep)
 	}
+}
+
+// copyKey handles y (the entries around the bottom of the focused log panel)
+// and Y (its whole buffer): they go to the clipboard through the terminal
+// (OSC 52), as plain text with no borders.
+func (m *Model) copyKey(s string) (tea.Cmd, bool) {
+	if s != "y" && s != "Y" {
+		return nil, false
+	}
+	id := m.focusedID()
+	if id == "" || m.typeOf(id) != module.LogStream {
+		return nil, false
+	}
+	f := m.filters[id]
+	snap, ok := m.src().Widget(id, 0)
+	if held, reading := m.held[id]; ok && reading {
+		snap.Logs = held
+	}
+	if ok {
+		snap = f.apply(snap)
+	}
+	logs := snap.Logs
+	if m.held != nil {
+		if off := m.off[id]; off > 0 && off < len(logs) {
+			logs = logs[:len(logs)-off]
+		}
+	}
+	if s == "y" && len(logs) > m.h {
+		logs = logs[len(logs)-max(m.h-4, 1):]
+	}
+	if len(logs) == 0 {
+		m.notice("nothing to copy", true)
+		return nil, true
+	}
+	var b strings.Builder
+	for _, l := range logs {
+		b.WriteString(l.Time.Local().Format("2006-01-02 15:04:05"))
+		if l.Source != "" {
+			b.WriteString(" " + l.Source)
+		}
+		b.WriteString(" " + l.Text + "\n")
+	}
+	m.notice(fmt.Sprintf("copied %d lines (the terminal must allow OSC 52; or press m and select with the mouse)", len(logs)), false)
+	return tea.SetClipboard(b.String()), true
 }

@@ -474,13 +474,16 @@ func TestStdoutLogsAreExplained(t *testing.T) {
 	m := New()
 	rt := module.Runtime{
 		Config:  module.Config{"access_log": "/dev/null", "error_log": "/dev/null", "log_format": loadedTemplate(t)},
-		Widgets: []string{"nginx.requests", "nginx.status", "nginx.errors"},
+		Widgets: []string{"nginx.requests", "nginx.traffic", "nginx.status", "nginx.errors"},
 		Emit:    r, Services: svc, Log: module.NopLogger{},
 	}
 	if err := m.Start(context.Background(), rt); err != nil {
 		t.Fatal(err)
 	}
 	defer m.Stop()
+	if tr, _ := r.get("nginx.traffic"); tr == nil || !strings.Contains(tr.(module.SparklineData).Label, "stdout") {
+		t.Errorf("%+v", tr)
+	}
 	req, _ := r.get("nginx.requests")
 	if tb, ok := req.(module.TableData); !ok || !strings.Contains(tb.Rows[0][0].Text, "not a regular file") || !strings.Contains(tb.Rows[0][0].Text, "modules.nginx.access_log") {
 		t.Errorf("%+v", req)

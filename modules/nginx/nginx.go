@@ -278,10 +278,20 @@ func explain(rt module.Runtime, ids []string, problem, key string) {
 		switch id {
 		case "nginx.requests", "nginx.slowest":
 			rt.Emit.Emit(id, module.TableData{Columns: []module.Column{{Title: "NOTE"}}, Rows: [][]module.Cell{{{Text: msg, Severity: module.SevWarn}}}})
+		case "nginx.traffic":
+			rt.Emit.Emit(id, module.SparklineData{Label: "no data: " + short(problem), Unit: "req/s"})
 		case "nginx.status":
 			rt.Emit.Emit(id, module.StatData{Items: []module.KV{{Key: "note", Value: msg, Severity: module.SevWarn}}})
 		case "nginx.errors":
 			rt.Emit.Emit(id, module.LogLine{Level: module.LevelWarn, Source: "stacktop", Text: msg})
 		}
 	}
+}
+
+// short keeps the part of a problem that fits a sparkline label.
+func short(problem string) string {
+	if strings.Contains(problem, "not a regular file") {
+		return "log is stdout, not a file (see the requests panel)"
+	}
+	return problem
 }

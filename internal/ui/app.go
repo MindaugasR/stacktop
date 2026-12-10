@@ -557,6 +557,13 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.sticky.reset()
 			m.requestVisible()
 		}
+	case "m":
+		m.o.NoMouse = !m.o.NoMouse
+		if m.o.NoMouse {
+			m.notice("mouse off: select and copy text with the terminal (press m for wheel scrolling again)", false)
+		} else {
+			m.notice("mouse on: wheel scrolls logs (hold shift to select text)", false)
+		}
 	case "p":
 		m.paused = !m.paused
 		if m.paused {
@@ -565,8 +572,14 @@ func (m *Model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.frozen = nil
 		}
 	default:
-		if !m.help && m.scrollKey(s) {
-			break
+		if !m.help {
+			if cmd, ok := m.copyKey(s); ok {
+				m.rebuild()
+				return m, cmd
+			}
+			if m.scrollKey(s) {
+				break
+			}
 		}
 		if m.controlKey(s) {
 			return m, nil
@@ -1081,6 +1094,8 @@ func (m *Model) renderHelp(w, h int) []string {
 		"  :                 command line: :<module>, :logs, :modules, :preset, :theme, :interval (:help lists them)",
 		"  /                 filter the focused panel (text, or re:regex); enter keeps it, esc clears it",
 		"  p                 pause / resume updates",
+		"  y / Y             copy the log panel (about what is on screen / the whole buffer) to the clipboard (OSC 52)",
+		"  m                 mouse on / off: off lets the terminal select text; on = wheel scrolls logs",
 		"  wheel, ↑↓ j k     scroll a log back (it stops moving while you read); pgup pgdn; home / end = oldest / follow",
 		"  1-9               switch page",
 		"  ?                 this help",
