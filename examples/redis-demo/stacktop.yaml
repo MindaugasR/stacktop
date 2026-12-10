@@ -1,0 +1,18 @@
+# For examples/redis-demo/demo.sh: a Redis in a container on 127.0.0.1:56379.
+pages:
+  - name: redis
+    rows:
+      - widgets: [redis.stats, redis.slowlog:2]
+      - widgets: [redis.ops, redis.memory, redis.hitrate]
+      - widgets: [redis.keys, redis.commands]
+  - name: more
+    rows:
+      - widgets: [redis.clientlist, redis.channels]
+      - widgets: [redis.streams, redis.consumers, redis.errors]
+
+modules:
+  redis:
+    addr: 127.0.0.1:56379
+    password: demo
+    pubsub_patterns: ["*"]
+    streams: [orders]   # a keyspace this big is too large to scan for streams

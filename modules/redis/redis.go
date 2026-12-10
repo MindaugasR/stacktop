@@ -173,8 +173,9 @@ type settings struct {
 	redact           bool
 }
 
-func (m *Module) settings() settings {
-	c := m.rt.Config
+func (m *Module) settings() settings { return settingsFrom(m.rt.Config) }
+
+func settingsFrom(c module.Config) settings {
 	s := settings{
 		addr:         c.String("addr", ""),
 		user:         c.String("username", ""),
@@ -260,6 +261,7 @@ type poller struct {
 	slowSeen int64
 	slowInit bool
 
+	noScanType  bool // the server has no SCAN ... TYPE (Redis before 6)
 	streamNames []string
 	streamsAt   time.Time
 	prevPublish *float64
@@ -308,15 +310,9 @@ func (p *poller) poll(ctx context.Context) error {
 	if err := p.connect(ctx); err != nil {
 		return err
 	}
-	raw, err := p.c.Do("INFO", "everything")
+	raw, err := readInfo(p.c)
 	if err != nil {
-		var se serverError
-		if !errors.As(err, &se) {
-			return err
-		}
-		if raw, err = p.c.Do("INFO"); err != nil { // an older server or a restricted ACL
-			return err
-		}
+		return err
 	}
 	in := parseInfo(asString(raw))
 	now := time.Now()
@@ -573,7 +569,37 @@ func errorsTable(in info) module.TableData {
 		td.Rows = append(td.Rows, []module.Cell{{Text: e.name}, {Text: fmtCount(e.count), Severity: module.SevWarn}})
 	}
 	if len(td.Rows) == 0 {
+		if v := in.str("redis_version"); v != "" && v[0] < '6' {
+			td.Rows = [][]module.Cell{{{Text: "this server (Redis " + v + ") does not count error replies: needs Redis 6.0 or newer", Severity: module.SevWarn}, {}}}
+			return td
+		}
 		td.Rows = [][]module.Cell{{{Text: "no error replies"}, {Text: "0"}}}
 	}
 	return td
+}
+
+// readInfo asks for everything INFO has. Older servers do not know the
+// "everything" section and answer with an empty string instead of an error
+// (Redis 5), and a restricted ACL user may be refused it: fall back to "all",
+// then to the plain INFO.
+func readInfo(c *conn) (any, error) {
+	var raw any
+	for _, args := range [][]string{{"INFO", "everything"}, {"INFO", "all"}, {"INFO"}} {
+		v, err := c.Do(args...)
+		if err != nil {
+			var se serverError
+			if !errors.As(err, &se) {
+				return nil, err
+			}
+			continue
+		}
+		if strings.Contains(asString(v), "redis_version") {
+			return v, nil
+		}
+		raw = v
+	}
+	if raw == nil {
+		return nil, serverError("INFO is not allowed for this user")
+	}
+	return raw, nil
 }
