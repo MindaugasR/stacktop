@@ -1,0 +1,20 @@
+# PostgreSQL on this machine or in a container. See docs/modules/postgres.md for the read-only role.
+pages:
+  - name: postgres
+    rows:
+      - widgets: [postgres.stats, postgres.queries:2]
+      - widgets: [postgres.locks, postgres.statements]
+      - widgets: [postgres.tps, postgres.connections]
+  - name: more
+    rows:
+      - widgets: [postgres.databases, postgres.tables]
+      - widgets: [postgres.replication]
+
+modules:
+  postgres:
+    host: 127.0.0.1
+    port: 5432
+    user: stacktop             # CREATE ROLE stacktop LOGIN …; GRANT pg_monitor TO stacktop;
+    password_file: /home/you/.config/stacktop/pg-password   # chmod 600, one line
+    dbname: postgres           # where pg_stat_statements is created
+    sslmode: prefer

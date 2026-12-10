@@ -7,6 +7,17 @@ Start with:
 It prints what each module found, which files are readable and what to change. It never prints
 passwords, so its output is safe to paste into a bug report.
 
+A widget is empty, or a module is red? `doctor` only says what was found on this machine. To check
+a running service, use:
+
+    stacktop diag
+
+It connects with the same configuration the module would use, runs every query its widgets rely on and
+prints one line per probe: what works, and for what does not, the cause (a missing extension, a missing
+privilege, an older version) and the fix. Like `doctor` it carries no data from the service, only
+versions, settings and error codes. Today `postgres` supports it; other modules are added as they get
+the same treatment.
+
 Inside the dashboard, `?` shows the same module list with each module's current state, and `:modules`
 shows it as an overlay.
 

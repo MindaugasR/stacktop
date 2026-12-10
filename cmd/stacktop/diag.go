@@ -58,7 +58,7 @@ func diag(w io.Writer, cfgPath, preset string) int {
 		cancel()
 		for _, c := range checks {
 			mark := map[module.CheckState]string{module.CheckPass: "✓", module.CheckInfo: "·", module.CheckWarn: "!", module.CheckFail: "✗"}[c.State]
-			fmt.Fprintf(w, "  %s %-22s %s\n", mark, c.Name, c.Detail)
+			fmt.Fprintf(w, "  %s %-28s %s\n", mark, c.Name, c.Detail)
 			if c.State == module.CheckFail {
 				failed++
 			}

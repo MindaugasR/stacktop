@@ -5,6 +5,7 @@ import (
 	"github.com/MindaugasR/stacktop/internal/config"
 	"github.com/MindaugasR/stacktop/internal/layout"
 	"github.com/MindaugasR/stacktop/presets"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -134,5 +135,19 @@ func TestCommandsAndOptions(t *testing.T) {
 	errb.Reset()
 	if code := run([]string{"doctor", "extra"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "unexpected argument") {
 		t.Errorf("stray word: code %d %s", code, errb.String())
+	}
+}
+
+// diag connects to what the config points at and reports each probe; a server
+// that is not there is a failure with the cause, not a crash.
+func TestDiagReportsAnUnreachableServer(t *testing.T) {
+	cfg := t.TempDir() + "/c.yaml"
+	if err := os.WriteFile(cfg, []byte("modules:\n  postgres:\n    host: 127.0.0.1\n    port: 1\n    user: x\n    sslmode: disable\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	code := run([]string{"diag", "--config", cfg}, &out, &errOut)
+	if code != 1 || !strings.Contains(out.String(), "✗ connect") || strings.Contains(out.String(), "panic") {
+		t.Errorf("code=%d out=%q", code, out.String())
 	}
 }

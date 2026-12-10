@@ -150,6 +150,20 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `phpfpm.queue` | sparkline | Requests waiting for a worker over time |  |
 | `phpfpm.errors` | logstream | php-fpm and PHP errors | prod, dev |
 
+## postgres
+
+| Widget | Type | Shows | In presets |
+|---|---|---|---|
+| `postgres.stats` | stat | Version, uptime, transactions/s, connections, cache hit rate, deadlocks, temp files | prod, dev |
+| `postgres.queries` | table | Sessions executing a statement or idle in a transaction, longest first | prod, dev |
+| `postgres.tps` | sparkline | Commits plus rollbacks per second over time | prod, dev |
+| `postgres.connections` | sparkline | Client connections over time |  |
+| `postgres.locks` | table | Sessions waiting for a lock and who holds it | prod, dev |
+| `postgres.statements` | table | Statements by total time since the statistics were reset (needs the pg_stat_statements extension) |  |
+| `postgres.databases` | table | Size, connections, cache hit rate and rollbacks per database |  |
+| `postgres.tables` | table | Tables of the connected database by size, with dead rows and sequential scans (refreshed every 15 s) |  |
+| `postgres.replication` | stat | Primary or replica, replicas and their lag; says so when there is no replication |  |
+
 ## rabbitmq
 
 | Widget | Type | Shows | In presets |

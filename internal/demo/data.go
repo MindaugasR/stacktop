@@ -73,6 +73,10 @@ func (g *gen) points(time.Time) {
 	g.spark("mysql.memory", module.FormatBytes(mm), mm, "B")
 	mc := g.wave(38, 22, 40, 1)
 	g.spark("mysql.cpu", fmt.Sprintf("%.0f%%", mc), mc, "%")
+	pgt := g.wave(920, 400, 42, 0.5)
+	g.spark("postgres.tps", fmt.Sprintf("%.0f transactions/s", pgt), pgt, "/s")
+	pgc := g.wave(64, 20, 70, 0.3)
+	g.spark("postgres.connections", fmt.Sprintf("%.0f connections", pgc), pgc, "")
 	act := g.wave(6, 4, 33, 0)
 	g.spark("phpfpm.active", fmt.Sprintf("%.0f busy", act), act, "")
 	rr := g.wave(38, 20, 50, 0.4)
@@ -305,6 +309,26 @@ func (g *gen) snapshots(now time.Time) {
 	g.emit("laravel.mail", tbl([]string{"TIME", "TO", "SUBJECT", "MAILABLE"},
 		[]string{"14:04:12", "anna@example.com", "Your invoice #8123", "InvoiceMail"}, []string{"13:51:40", "tom@example.com", "Welcome to Shop", "WelcomeMail"}))
 
+	g.emit("postgres.stats", stat("server", "PostgreSQL 16.3", "uptime", "12d 4h 10m", "transactions", fmt.Sprintf("%.0f/s  (rollbacks 0.4/s)", g.wave(920, 400, 42, 0.5)),
+		"cache hit rate", "99.2%", "deadlocks", "0", "temp files", "14  (310.0 MB written)", "connections", "64 of 200  (6 active, 1 idle in transaction, 57 idle)",
+		"idle in transaction", "1 (can hold locks and block vacuum)"))
+	g.emit("postgres.queries", tbl([]string{">PID", "USER", "DB", ">TIME", "STATE", "WAIT", "QUERY"},
+		[]string{"20311", "shop", "shop", "7.4s", "active", "IO:DataFileRead", "SELECT o.id, SUM(i.qty * i.price) FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.created_at > '?' GROUP BY o.id"},
+		[]string{"20347", "shop", "shop", "41.0s", "idle in tx", "", "UPDATE stock SET qty = qty - 1 WHERE sku = '?'"},
+		[]string{"20390", "shop", "shop", "0.1s", "active", "", "SELECT * FROM customers WHERE email = '?'"}))
+	g.emit("postgres.locks", tbl([]string{">WAIT", ">WAITING PID", "WAITING QUERY", ">BLOCKED BY", "HOLDER STATE", "HOLDER QUERY"},
+		[]string{"12.0s", "20402", "UPDATE stock SET qty = qty + 5 WHERE sku = '?'", "20347", "idle in transaction", "UPDATE stock SET qty = qty - 1 WHERE sku = '?'"}))
+	g.emit("postgres.statements", tbl([]string{"STATEMENT", ">CALLS", ">MEAN", ">TOTAL", ">ROWS", ">CACHE"},
+		[]string{"SELECT * FROM order_items WHERE order_id = $1", "9812004", "1.1ms", "3h00m", "29400000", "99%"},
+		[]string{"SELECT o.id, SUM(i.qty * i.price) FROM orders o JOIN order_items i ON …", "4210", "3.2s", "3h44m", "612000", "81%"},
+		[]string{"UPDATE stock SET qty = qty - $1 WHERE sku = $2", "880122", "0.4ms", "5m52s", "880122", "100%"}))
+	g.emit("postgres.databases", tbl([]string{"DATABASE", ">SIZE", ">CONN", ">CACHE", ">ROLLBACK", ">DEADLOCKS", ">TEMP"},
+		[]string{"shop", "38.4 GB", "61", "99.2%", "0.4%", "0", "310.0 MB"}, []string{"postgres", "7.8 MB", "1", "99.9%", "0.0%", "0", "0 B"}))
+	g.emit("postgres.tables", tbl([]string{"TABLE", ">SIZE", ">ROWS", ">DEAD", ">SEQ SCANS", ">IDX SCANS", "VACUUMED"},
+		[]string{"order_items", "9.5 GB", "48200000", "310000 (1%)", "12", "9812004", "2h00m ago"},
+		[]string{"orders", "3.3 GB", "12000000", "2400000 (17%)", "4210", "880122", "1h12m ago"},
+		[]string{"sessions", "420.0 MB", "810000", "310000 (28%)", "52000", "400", "never"}))
+	g.emit("postgres.replication", stat("role", "primary", "10.0.0.8", "streaming, async, 112.0 KB behind"))
 	g.emit("mysql.stats", stat("queries/s", fmt.Sprintf("%.0f", g.wave(1850, 900, 45, 0.5)), "threads", "9 (4 running)",
 		"connections", "47 / 500", "slow queries", "312", "table cache", "98% hit"))
 	g.emit("mysql.queries", tbl([]string{">ID", "USER", "DB", ">TIME", "STATE", "QUERY"},
