@@ -52,6 +52,7 @@ lists each module, what was found, which files are readable and what to change. 
 
     stacktop --preset prod      # calm: what is wrong, cheap to run
     stacktop --preset dev       # everything that happens: every request, every query
+    stacktop --preset laravel   # one Laravel app: exceptions, queues, schedule, database, Telescope, the machine under it
 
 ![prod](img/prod.svg)
 

@@ -81,13 +81,14 @@ pages:
 
 ## Presets
 
-`--preset default|prod|dev` or `preset:` picks the starting layout. Widgets of modules not
+`--preset default|prod|dev|laravel` or `preset:` picks the starting layout. Widgets of modules not
 detected on the server are left out, so one preset fits every server.
 
 | Preset | For | Shows |
 |---|---|---|
 | `default` | a quick look | health, nginx, logs |
 | `prod` | a server people depend on | health, saturation, slow queries/requests and errors; no per-request tables, slower polling (cheap) |
+| `laravel` | one Laravel app (server or pod) | app, exceptions, log, queues, failed jobs, schedule, database widgets and Telescope, web and system pages |
 | `dev` | your own machine | every request and every finished query, access logs, workers, top URLs; faster polling |
 
 `prod` and `dev` come with `zoom:` screens: `enter` on `running queries` opens a database screen
