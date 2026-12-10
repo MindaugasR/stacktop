@@ -15,7 +15,7 @@ a running service, use:
 It connects with the same configuration the module would use, runs every query its widgets rely on and
 prints one line per probe: what works, and for what does not, the cause (a missing extension, a missing
 privilege, an older version) and the fix. Like `doctor` it carries no data from the service, only
-versions, settings and error codes. Today `postgres` and `mongodb` support it; other modules are added as they get
+versions, settings and error codes. Today `postgres`, `mongodb` and `mysql` support it; other modules are added as they get
 the same treatment.
 
 Inside the dashboard, `?` shows the same module list with each module's current state, and `:modules`
