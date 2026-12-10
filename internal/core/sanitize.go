@@ -35,7 +35,7 @@ func cleanText(s string) string {
 	var marks []int
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])
-		if (r == utf8.RuneError && n <= 1) || (unicode.IsControl(r) && r != '\t') {
+		if r == utf8.RuneError || (unicode.IsControl(r) && r != '\t') { // RuneError is a bad byte, or a U+FFFD the application already wrote
 			marks = append(marks, i)
 		}
 		i += n

@@ -29,6 +29,12 @@ func TestCleanText(t *testing.T) {
 	if got := cleanText(gz); !strings.HasPrefix(got, `[2026-12-10 08:29:01] testing.DEBUG: Response {"httpCode":200,"data":{"content":"`) || !strings.Contains(got, "binary data") {
 		t.Errorf("%q", got)
 	}
+	// the application already turned the bad bytes into U+FFFD: still garbage
+	rep := `[2026-12-10 08:31:24] testing.DEBUG: Response {"httpCode":200,"data":{"content":"\u001f\ufffd\b\u0000\u0000\u0000\u0000\u0003SMo\ufffd0\u0010\ufffd\ufffd+\u0001c\ufffdM\ufffd(\ufffdZ\ufffdR\u0005\ufffd\ufffd&tU\u0010\ufffdh\ufffd?\u0015"}}`
+	rep = strings.NewReplacer(`\ufffd`, "\xef\xbf\xbd").Replace(rep) // the real character, as the application wrote it
+	if got := cleanText(rep); !strings.Contains(got, "binary data") || strings.Contains(got, "\u0003SMo") {
+		t.Errorf("%q", got)
+	}
 	if got := cleanText(`one \u0000 escape in an otherwise normal and fairly long line of text that goes on`); strings.Contains(got, "binary") {
 		t.Errorf("%q", got)
 	}
