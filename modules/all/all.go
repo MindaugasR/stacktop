@@ -8,6 +8,7 @@ import (
 	_ "github.com/MindaugasR/stacktop/modules/flow"
 	_ "github.com/MindaugasR/stacktop/modules/kafka"
 	_ "github.com/MindaugasR/stacktop/modules/laravel"
+	_ "github.com/MindaugasR/stacktop/modules/litespeed"
 	_ "github.com/MindaugasR/stacktop/modules/logs"
 	_ "github.com/MindaugasR/stacktop/modules/mongodb"
 	_ "github.com/MindaugasR/stacktop/modules/mysql"

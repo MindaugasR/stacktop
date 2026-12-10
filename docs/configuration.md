@@ -119,6 +119,7 @@ modules:
 |---|---|---|
 | `system` | `disk_path`, `intervals.{cpu,memory,disk,network,processes}` | [system](modules/system.md) |
 | `nginx` | `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold` | [nginx](modules/nginx.md) |
+| `litespeed` | `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold` | [litespeed](modules/litespeed.md) |
 | `apache` | `status_url`, `username`, `password`, `access_log`, `error_log`, `log_format`, `ignore_paths`, `slow_threshold`, `interval` | [apache](modules/apache.md) |
 | `caddy` | `admin`, `interval`, `access_log`, `error_log`, `ignore_paths`, `slow_threshold` | [caddy](modules/caddy.md) |
 | `laravel` | `path`, `paths`, `env_file`, `log_file`, `timezone`, `window`, `exceptions_limit`, `exceptions_level`, `interval`, `queue_connection`, `queues`, `queue_limit`, `redis_addr`, `redis_password`, `redis_prefix`, `redis_db`, `db_interval`, `db_username`, `db_password`, `db_host`, `db_port`, `db_socket`, `db_database`, `jobs_table`, `failed_table`, `failed_limit`, `telescope_table`, `telescope_limit`, `migrations_table`, `migrations_limit`, `session_table`, `session_active`, `batches_table`, `batches_limit` | [laravel](modules/laravel.md) |
@@ -128,7 +129,7 @@ modules:
 | `mongodb` | `uri`, `host`, `port`, `user`, `password`, `password_file`, `auth_source`, `tls`, `direct`, `dbname`, `redact_literals`, `interval` | [mongodb](modules/mongodb.md) |
 | `redis` | `addr`, `username`, `password`, `password_file`, `tls`, `interval`, `redact_values`, `slowlog_entries`, `clients_limit`, `commands_limit`, `pubsub_patterns`, `pubsub_redact`, `streams` | [redis](modules/redis.md) |
 | `rabbitmq` | `url`, `username`, `password`, `password_file`, `vhost`, `queue_limit`, `hide_queues`, `interval`, `log_file` | [rabbitmq](modules/rabbitmq.md) |
-| `kafka` | `brokers`, `tls`, `insecure_skip_verify`, `interval`, `topics`, `show_internal`, `limit`, `group_limit` | [kafka](modules/kafka.md) |
+| `kafka` | `brokers`, `tls`, `insecure_skip_verify`, `sasl_mechanism`, `sasl_username`, `sasl_password`, `sasl_password_file`, `interval`, `topics`, `show_internal`, `limit`, `group_limit` | [kafka](modules/kafka.md) |
 | `supervisor` | `url`, `username`, `password`, `password_file`, `interval`, `supervisord_log`, `log_programs` | [supervisor](modules/supervisor.md) |
 | `docker` | `socket`, `interval`, `show_stopped` | [docker](modules/docker.md) |
 | `systemd` | `watch`, `interval`, `show_all` | [systemd](modules/systemd.md) |

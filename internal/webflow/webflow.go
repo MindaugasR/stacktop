@@ -118,3 +118,68 @@ func Build(t Traffic) module.FlowData {
 	}
 	return out
 }
+
+// Encode and Decode carry upstreams through a module's detection details.
+func Encode(us []Upstream) string {
+	parts := make([]string, 0, len(us))
+	for _, u := range us {
+		parts = append(parts, u.Kind+" "+u.Target)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// Decode is the inverse of Encode.
+func Decode(s string) []Upstream {
+	var out []Upstream
+	for _, p := range strings.Split(s, "; ") {
+		if kind, target, ok := strings.Cut(strings.TrimSpace(p), " "); ok && target != "" {
+			out = append(out, Upstream{Kind: kind, Target: target})
+		}
+	}
+	return out
+}
+
+// Dedup drops repeated upstreams, keeping the order.
+func Dedup(us []Upstream) []Upstream {
+	seen := map[Upstream]bool{}
+	var out []Upstream
+	for _, u := range us {
+		if !seen[u] {
+			seen[u] = true
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// FromURL reads the target of Apache's mod_proxy: "fcgi://127.0.0.1:9000/",
+// "unix:/run/php/fpm.sock|fcgi://localhost/", "http://127.0.0.1:8080/". Targets
+// that name no single server (a balancer, a variable) are not upstreams.
+func FromURL(raw string) (Upstream, bool) {
+	raw = strings.TrimSpace(strings.TrimPrefix(raw, "proxy:"))
+	if raw == "" || strings.Contains(raw, "%{") || strings.HasPrefix(raw, "balancer:") || raw == "!" {
+		return Upstream{}, false
+	}
+	if sock, rest, ok := strings.Cut(raw, "|"); ok && strings.HasPrefix(sock, "unix:") {
+		kind := "proxy"
+		if strings.HasPrefix(rest, "fcgi:") {
+			kind = "fastcgi"
+		}
+		return Upstream{Kind: kind, Target: sock}, true
+	}
+	scheme, rest, ok := strings.Cut(raw, "://")
+	if !ok {
+		return Upstream{}, false
+	}
+	host, _, _ := strings.Cut(rest, "/")
+	if host == "" || strings.Contains(host, "$") {
+		return Upstream{}, false
+	}
+	switch scheme {
+	case "fcgi":
+		return Upstream{Kind: "fastcgi", Target: host}, true
+	case "http", "https", "ajp", "ws", "wss", "h2", "h2c":
+		return Upstream{Kind: "proxy", Target: scheme + "://" + host}, true
+	}
+	return Upstream{}, false
+}

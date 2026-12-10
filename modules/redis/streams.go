@@ -1,6 +1,7 @@
 package redis
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -44,8 +45,20 @@ func (p *poller) findStreams() ([]string, error) {
 	}
 	var out []string
 	cursor, seen := "0", 0
+	filter := !p.noScanType
 	for {
-		raw, err := p.c.Do("SCAN", cursor, "TYPE", "stream", "COUNT", "500")
+		args := []string{"SCAN", cursor, "COUNT", "500"}
+		if filter {
+			args = append(args, "TYPE", "stream")
+		}
+		raw, err := p.c.Do(args...)
+		var se serverError
+		if err != nil && filter && errors.As(err, &se) && strings.Contains(string(se), "syntax") {
+			// Redis before 6.0 has no SCAN ... TYPE: scan everything and ask each key
+			p.noScanType, filter = true, false
+			cursor, seen, out = "0", 0, nil
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -56,6 +69,11 @@ func (p *poller) findStreams() ([]string, error) {
 		cursor = asString(r[0])
 		keys, _ := r[1].([]any)
 		for _, k := range keys {
+			if !filter {
+				if typ, err := p.c.Do("TYPE", asString(k)); err != nil || asString(typ) != "stream" {
+					continue
+				}
+			}
 			out = append(out, asString(k))
 		}
 		seen += 500

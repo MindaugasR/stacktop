@@ -21,7 +21,7 @@ func TestCombinedFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := `203.0.113.7 - bob [09/Dec/2026:10:14:02 +0200] "GET /search?q=a%20b HTTP/1.1" 404 512 "https://x.test/" "Mozilla/5.0 (X11; Linux)"`
-	e, ok := f.parse(line)
+	e, ok := f.Parse(line)
 	if !ok {
 		t.Fatal("no match")
 	}
@@ -34,11 +34,11 @@ func TestCombinedFormat(t *testing.T) {
 	if e.HasDur {
 		t.Error("combined has no duration")
 	}
-	if _, ok := f.parse("garbage"); ok {
+	if _, ok := f.Parse("garbage"); ok {
 		t.Error("garbage matched")
 	}
 	// "-" bytes
-	if e, ok := f.parse(`1.2.3.4 - - [09/Dec/2026:10:14:02 +0000] "GET / HTTP/1.1" 304 - "-" "curl"`); !ok || e.Bytes != 0 || e.Status != 304 {
+	if e, ok := f.Parse(`1.2.3.4 - - [09/Dec/2026:10:14:02 +0000] "GET / HTTP/1.1" 304 - "-" "curl"`); !ok || e.Bytes != 0 || e.Status != 304 {
 		t.Errorf("%+v %v", e, ok)
 	}
 }
@@ -56,10 +56,10 @@ func TestDurationFormats(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !f.hasDuration {
+		if !f.HasDuration {
 			t.Errorf("%q: no duration", c.tmpl)
 		}
-		e, ok := f.parse(c.line)
+		e, ok := f.Parse(c.line)
 		if !ok || !e.HasDur || e.Duration != c.want {
 			t.Errorf("%q: %+v %v", c.tmpl, e, ok)
 		}
@@ -70,7 +70,7 @@ func TestDurationFormats(t *testing.T) {
 	// %% and %{VAR}e are tolerated
 	if f, err := compileFormat(`%h 100%% %{X}e %>s`); err != nil {
 		t.Error(err)
-	} else if e, ok := f.parse("1.1.1.1 100% foo 200"); !ok || e.Status != 200 {
+	} else if e, ok := f.Parse("1.1.1.1 100% foo 200"); !ok || e.Status != 200 {
 		t.Errorf("%+v %v", e, ok)
 	}
 }
@@ -413,5 +413,24 @@ func appendFile(t *testing.T, p, s string) {
 	defer f.Close()
 	if _, err := f.WriteString(s); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUpstreamsFromConfig(t *testing.T) {
+	d := detect(services.FakeEnv{Procs: []string{"apache2"}, Files: map[string]string{"/etc/apache2/apache2.conf": `
+CustomLog /var/log/apache2/access.log combined
+<FilesMatch \.php$>
+    SetHandler "proxy:unix:/run/php/php8.2-fpm.sock|fcgi://localhost"
+</FilesMatch>
+ProxyPass "/api" "http://127.0.0.1:8080/"
+ProxyPass "/static" "!"
+ProxyPassMatch "^/legacy/(.*)$" "fcgi://127.0.0.1:9000/var/www/$1"
+ProxyPass "/lb" "balancer://pool"
+ProxyPass "/again" "http://127.0.0.1:8080/again"
+`}})
+	got := d.Details["upstreams"]
+	want := "fastcgi unix:/run/php/php8.2-fpm.sock; proxy http://127.0.0.1:8080; fastcgi 127.0.0.1:9000"
+	if got != want {
+		t.Errorf("got %q\nwant %q", got, want)
 	}
 }

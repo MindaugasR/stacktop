@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/MindaugasR/stacktop/internal/services"
+	"github.com/MindaugasR/stacktop/internal/webflow"
 )
 
 func parse(t *testing.T, src string) []directive {
@@ -160,10 +161,10 @@ func TestExtractUpstreams(t *testing.T) {
 }`
 	got := extract(parse(t, src)).upstreams
 	want := "fastcgi unix:/run/php/php8.2-fpm.sock; proxy http://10.0.0.5:8080"
-	if encodeUpstreams(got) != want {
-		t.Errorf("got %q want %q", encodeUpstreams(got), want)
+	if webflow.Encode(got) != want {
+		t.Errorf("got %q want %q", webflow.Encode(got), want)
 	}
-	if d := decodeUpstreams(want); len(d) != 2 || d[1].Kind != "proxy" || d[1].Target != "http://10.0.0.5:8080" {
+	if d := webflow.Decode(want); len(d) != 2 || d[1].Kind != "proxy" || d[1].Target != "http://10.0.0.5:8080" {
 		t.Errorf("decode %+v", d)
 	}
 }

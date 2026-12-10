@@ -112,3 +112,24 @@ every module's log widgets. Limits: lines keep up to 2000 characters of SQL;
 the statement history comes from `performance_schema`, which itself cuts
 statements at `performance_schema_max_sql_text_length` (1024 by default; raise
 it in `my.cnf` and restart if you need more). The slow log file has the full text.
+
+## Check it against your server: `stacktop diag`
+
+```sh
+stacktop diag
+```
+
+runs every query the widgets use against the live server and prints one line
+per probe: the version, the settings that matter, and for each widget whether
+it works and, if not, which privilege it misses. The report contains no data
+from the server (no rows, statements or passwords), so it is safe to paste into
+an issue.
+
+## How this module is tested
+
+Besides unit tests, `go test -tags integration ./modules/mysql` starts real
+servers (MySQL 8.4 and Percona Server 8.0) in throwaway containers, loads data,
+a lock wait and slow statements, and checks every widget as a monitoring user,
+as a user without `PROCESS`, and with a wrong password.
+`examples/mysql-demo/demo.sh up` starts one such server with traffic so you
+can look at the dashboard yourself.

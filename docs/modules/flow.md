@@ -43,7 +43,7 @@ for the full picture).
 
 ## Using it
 
-The map is not in a preset yet; put it on a page of your own:
+The `prod`, `default` and `dev` presets have a `traffic` page with the map (the last page). On a page of your own:
 
 ```yaml
 pages:
@@ -56,7 +56,7 @@ pages:
 
 | Module | Its part of the map |
 |---|---|
-| nginx, apache, caddy | requests per second, 2xx/3xx/4xx/5xx, static files, average time; nginx also where `fastcgi_pass`/`proxy_pass` lead (Apache and Caddy do not tell yet) |
+| nginx, apache, caddy, litespeed | requests per second, 2xx/3xx/4xx/5xx, static files, average time; where they pass requests on: nginx `fastcgi_pass`/`proxy_pass`, Apache `ProxyPass`/`SetHandler proxy:`, Caddy `php_fastcgi`/`reverse_proxy` (LiteSpeed runs PHP itself, so it has no upstream to name) |
 | phpfpm | requests per second, busy workers against the limit, requests waiting |
 | laravel | which database, cache, session store and queue the app uses and whether workers run (from `.env`), errors per minute |
 | mysql, postgres | statements or transactions per second, slow or rolled back share, busy connections |

@@ -308,3 +308,28 @@ func TestStartWithoutLogFileWarns(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 }
+
+func TestUpstreamsFromCaddyfile(t *testing.T) {
+	info := scanCaddyfile(`
+example.com {
+	root * /var/www/public
+	php_fastcgi unix//run/php/php8.2-fpm.sock
+	reverse_proxy /api/* localhost:3000 localhost:3001
+	reverse_proxy {$BACKEND}
+	file_server
+}
+other.com {
+	php_fastcgi 127.0.0.1:9000 {
+		root /app
+	}
+}
+`)
+	var got []string
+	for _, u := range info.upstream {
+		got = append(got, u.Kind+" "+u.Target)
+	}
+	want := []string{"fastcgi unix:/run/php/php8.2-fpm.sock", "proxy localhost:3000", "proxy localhost:3001", "fastcgi 127.0.0.1:9000"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("got %v\nwant %v", got, want)
+	}
+}

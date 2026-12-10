@@ -124,12 +124,14 @@ func (*Module) Detect(_ context.Context, env module.DetectEnv) module.Detection 
 
 // credentials resolves how to log in: explicit `dsn`, then `user`/`password`
 // in the config, then ~/.my.cnf, then the current user over the socket.
-func (m *Module) connection(rt module.Runtime) (conn, error) {
-	if dsn := rt.Config.String("dsn", ""); dsn != "" {
+func (m *Module) connection(rt module.Runtime) (conn, error) { return connectionFor(rt.Config) }
+
+func connectionFor(cfg module.Config) (conn, error) {
+	if dsn := cfg.String("dsn", ""); dsn != "" {
 		return conn{DSN: dsn, Display: "dsn from config"}, nil
 	}
 	var c credentials
-	cnf := rt.Config.String("cnf", "")
+	cnf := cfg.String("cnf", "")
 	if cnf == "" {
 		if home, err := os.UserHomeDir(); err == nil {
 			cnf = home + "/.my.cnf"
@@ -138,16 +140,16 @@ func (m *Module) connection(rt module.Runtime) (conn, error) {
 	if b, err := readFile(cnf); err == nil {
 		c = parseCnf(b)
 	}
-	if v := rt.Config.String("user", ""); v != "" {
+	if v := cfg.String("user", ""); v != "" {
 		c.User = v
 	}
-	if v := rt.Config.String("password", ""); v != "" {
+	if v := cfg.String("password", ""); v != "" {
 		c.Password = v
 	}
-	if v := rt.Config.String("socket", ""); v != "" {
+	if v := cfg.String("socket", ""); v != "" {
 		c.Socket, c.Host = v, ""
 	}
-	if v := rt.Config.String("host", ""); v != "" {
+	if v := cfg.String("host", ""); v != "" {
 		c.Host, c.Socket = v, ""
 	}
 	if c.User == "" {
