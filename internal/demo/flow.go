@@ -13,6 +13,7 @@ import (
 // feeders are the modules that report a part of the map in the demo.
 var feeders = map[string]func(g *gen) module.FlowData{
 	"nginx": flowNginx, "phpfpm": flowPHP, "laravel": flowLaravel, "mysql": flowMySQL, "redis": flowRedis, "rabbitmq": flowRabbit,
+	"postgres": flowPostgres, "mongodb": flowMongo, "kafka": flowKafka,
 	"apache": flowAs("apache"), "caddy": flowAs("caddy"),
 }
 
@@ -119,4 +120,21 @@ func flowRedis(g *gen) module.FlowData {
 
 func flowRabbit(g *gen) module.FlowData {
 	return module.FlowData{Nodes: []module.FlowNode{{ID: "rabbitmq", Rate: g.traffic() * 0.8 * 0.12, Unit: "msg/s", Note: "212 ready"}}}
+}
+
+func flowPostgres(g *gen) module.FlowData {
+	r := g.traffic() * 0.8 * 5
+	rb := r * 0.01
+	return module.FlowData{Nodes: []module.FlowNode{{ID: "postgres", Rate: r, Unit: "tx/s", Note: "6 active of 41 connections", Outcomes: []module.FlowPart{
+		{Label: "commit", Rate: r - rb, Severity: module.SevOK}, {Label: "rollback", Rate: rb, Severity: module.SevWarn}}}}}
+}
+
+func flowMongo(g *gen) module.FlowData {
+	r := g.traffic() * 0.8 * 3
+	return module.FlowData{Nodes: []module.FlowNode{{ID: "mongodb", Rate: r, Unit: "ops/s", Note: "38 connections", Outcomes: []module.FlowPart{
+		{Label: "query", Rate: r * 0.7}, {Label: "insert", Rate: r * 0.1}, {Label: "update", Rate: r * 0.15}, {Label: "command", Rate: r * 0.05}}}}}
+}
+
+func flowKafka(g *gen) module.FlowData {
+	return module.FlowData{Nodes: []module.FlowNode{{ID: "kafka", Rate: g.traffic() * 0.5, Unit: "msg/s", Note: "3 brokers, 12 topics, lag 40"}}}
 }

@@ -132,7 +132,7 @@ func recorderFor(t *testing.T, cfg module.Config) *recorder {
 }
 
 func allWidgets(rec *recorder) bool {
-	for _, id := range []string{idStats, idOps, idRate, idConns, idDatabases, idCollections, idSlow, idRepl} {
+	for _, id := range []string{idStats, idOps, idRate, idConns, idDatabases, idCollections, idSlow, idRepl, idFlow} {
 		if rec.last(id) == nil {
 			return false
 		}

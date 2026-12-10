@@ -24,6 +24,7 @@ func init() { module.Register(New()) }
 const (
 	idStats       = "redis.stats"
 	idOps         = "redis.ops"
+	idFlow        = "redis.flow"
 	idMemory      = "redis.memory"
 	idClients     = "redis.clients"
 	idHitRate     = "redis.hitrate"
@@ -80,6 +81,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 	def := []string{"prod", "dev"}
 	return []module.WidgetSpec{
 		{ID: idStats, Title: "redis", Type: module.Stat, Description: "Version, role, uptime, clients, operations/s, hit rate, memory, keys, evictions", DefaultIn: def},
+		{ID: idFlow, Title: "redis traffic map", Type: module.Flow, Description: "Redis's part of the traffic map: commands per second, hits and misses"},
 		{ID: idOps, Title: "operations/s", Type: module.Sparkline, Description: "Commands processed per second over time", DefaultIn: def},
 		{ID: idMemory, Title: "redis memory", Type: module.Sparkline, Description: "Memory used by the dataset and overhead over time (against maxmemory when set)", DefaultIn: def},
 		{ID: idClients, Title: "connected clients", Type: module.Sparkline, Description: "Client connections over time"},
@@ -338,7 +340,7 @@ func (p *poller) emitInfo(in info, now time.Time) {
 	cur := &sample{at: now, cmds: in.num("total_commands_processed"), hits: in.num("keyspace_hits"), misses: in.num("keyspace_misses"),
 		netIn: in.num("total_net_input_bytes"), netOut: in.num("total_net_output_bytes"),
 		cpu: in.num("used_cpu_sys") + in.num("used_cpu_user")}
-	var ops, hit, netRate, cpu, dt float64
+	var ops, hit, netRate, cpu, dt, hitsPS, missesPS float64
 	var haveRates, haveHit bool
 	if pv := p.prev; pv != nil {
 		if dt = now.Sub(pv.at).Seconds(); dt > 0 && cur.cmds >= pv.cmds {
@@ -346,6 +348,7 @@ func (p *poller) emitInfo(in info, now time.Time) {
 			ops = (cur.cmds - pv.cmds) / dt
 			netRate = (cur.netIn - pv.netIn + cur.netOut - pv.netOut) / dt
 			cpu = (cur.cpu - pv.cpu) / dt * 100
+			hitsPS, missesPS = (cur.hits-pv.hits)/dt, (cur.misses-pv.misses)/dt
 			if look := cur.hits - pv.hits + cur.misses - pv.misses; look > 0 {
 				hit, haveHit = (cur.hits-pv.hits)/look*100, true
 			}
@@ -367,6 +370,15 @@ func (p *poller) emitInfo(in info, now time.Time) {
 	}
 	if haveHit {
 		p.emit(idHitRate, module.SparklineData{Label: fmt.Sprintf("%.0f%% hits", hit), Point: hit, Unit: "%"})
+	}
+
+	if haveRates {
+		n := module.FlowNode{ID: "redis", Rate: ops, Unit: "ops/s", Note: fmt.Sprintf("%d clients", in.int("connected_clients"))}
+		if haveHit {
+			n.Note += fmt.Sprintf(", %.0f%% hits", hit)
+			n.Outcomes = []module.FlowPart{{Label: "hit", Rate: hitsPS, Severity: module.SevOK}, {Label: "miss", Rate: missesPS}}
+		}
+		p.emit(idFlow, module.FlowData{Nodes: []module.FlowNode{n}})
 	}
 
 	pub := publishCalls(in)

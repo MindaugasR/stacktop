@@ -38,6 +38,7 @@ const (
 	idErrors     = "laravel.errors"
 	idQueues     = "laravel.queues"
 	idQueue      = "laravel.queue"
+	idFlow       = "laravel.flow"
 	idWorkers    = "laravel.workers"
 	ctlProject   = "project"
 )
@@ -67,6 +68,7 @@ func (*Module) Widgets() []module.WidgetSpec {
 	app.Controls = []module.ControlSpec{{ID: ctlProject, Label: "project", Kind: module.Select, Key: "[ ]", Description: "Which Laravel project to show"}}
 	return []module.WidgetSpec{
 		app,
+		w(idFlow, "laravel traffic", module.Flow, "The app's part of the traffic map: which database, cache, queue and workers it uses (from .env), errors per minute", nil),
 		w(idLog, "laravel log", module.LogStream, "storage/logs: one line per entry, stack traces folded, exception class and location in front", def),
 		w(idExceptions, "exceptions", module.Table, "Errors and warnings of the last hour grouped by message (ids and numbers folded), most frequent first", []string{"dev", "prod"}),
 		w(idLevels, "log levels", module.Stat, "Entries per level over the last hour", nil),
@@ -317,7 +319,7 @@ func (p *poller) tick(ctx context.Context) {
 	p.loc = location(p.cfg.String("timezone", ""), pr.env)
 
 	now := p.rt.Services.Clock().Now()
-	if p.want(idLog, idExceptions, idLevels, idErrors) {
+	if p.want(idLog, idExceptions, idLevels, idErrors, idFlow) {
 		p.followLog(ctx, pr)
 	}
 	if p.show[idLevels] {
@@ -342,12 +344,18 @@ func (p *poller) tick(ctx context.Context) {
 	}
 
 	var workers []workerGroup
-	if p.want(idWorkers, idApp, idQueues) {
+	if p.want(idWorkers, idApp, idQueues, idFlow) {
 		if procs, err := p.rt.Services.Proc().Processes(); err == nil {
 			workers = findWorkers(procs, dir, uint64(os.Getpagesize()))
 		}
 		pr.workers = len(workers)
 		p.emit(idWorkers, workersTable(workers))
+	}
+	if p.show[idFlow] {
+		pr.mu.Lock()
+		n := pr.stats.errorsSince(now.Add(-time.Minute))
+		pr.mu.Unlock()
+		p.emit(idFlow, flowOf(pr.env, pr.comp, len(workers), n))
 	}
 	if p.want(idSchedule, idApp) && time.Since(pr.tasksRead) > 10*time.Second {
 		pr.tasks, pr.tasksRead = readSchedule(dir), time.Now()

@@ -52,13 +52,23 @@ pages:
       - widgets: [flow.map]
 ```
 
-## Status
+## What each module reports
 
-This is the first step. The map, the joining and the drawing are in place and the
-demo (`stacktop demo`, last page of the dev preset) shows it with every part
-reported. The real modules start reporting their parts one by one; until a module
-does, it is simply not on the map. Nothing is shown for a server where no module
-reports yet.
+| Module | Its part of the map |
+|---|---|
+| nginx, apache, caddy | requests per second, 2xx/3xx/4xx/5xx, static files, average time; nginx also where `fastcgi_pass`/`proxy_pass` lead (Apache and Caddy do not tell yet) |
+| phpfpm | requests per second, busy workers against the limit, requests waiting |
+| laravel | which database, cache, session store and queue the app uses and whether workers run (from `.env`), errors per minute |
+| mysql, postgres | statements or transactions per second, slow or rolled back share, busy connections |
+| mongodb | operations per second by kind, connections |
+| redis | commands per second, hits and misses |
+| rabbitmq, kafka | messages per second, messages waiting or lag |
+
+Not everything can be measured. The application does not tell how many queries
+it sends to which database (that would need tracing every request), so the lines
+from the application to its stores are drawn thin and without a number, and the
+store's own box carries the rate. A line without a number means "configured and
+used, not measured".
 
 ## For module authors
 

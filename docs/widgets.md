@@ -78,6 +78,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `kafka.problems` | table | Partitions without a leader or with fewer in-sync replicas than replicas | prod |
 | `kafka.groups` | table | Consumer groups: state, members, topics and total lag | default, prod, dev, tv |
 | `kafka.lag` | table | The partitions with the biggest consumer lag | dev |
+| `kafka.flow` | flow | Kafka's part of the traffic map: messages produced per second, consumer lag |  |
 | `kafka.in` | sparkline | Messages produced per second (all topics) | default, prod, dev, tv |
 | `kafka.out` | sparkline | Offsets committed per second by all groups (an estimate of the consume rate) |  |
 | `kafka.lagtotal` | sparkline | Messages waiting for consumer groups, over time | default, prod, dev, tv |
@@ -87,6 +88,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 | Widget | Type | Shows | In presets |
 |---|---|---|---|
 | `laravel.app` | stat | The app: environment, debug flag, version, packages, maintenance mode, queue and cache drivers, workers | default, dev, prod, tv |
+| `laravel.flow` | flow | The app's part of the traffic map: which database, cache, queue and workers it uses (from .env), errors per minute |  |
 | `laravel.log` | logstream | storage/logs: one line per entry, stack traces folded, exception class and location in front | default, dev, prod, tv |
 | `laravel.exceptions` | table | Errors and warnings of the last hour grouped by message (ids and numbers folded), most frequent first | dev, prod |
 | `laravel.levels` | stat | Entries per level over the last hour |  |
@@ -116,6 +118,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 |---|---|---|---|
 | `mongodb.stats` | stat | Version and role, uptime, operations/s, connections, memory, WiredTiger cache, network, asserts, cursors | prod, dev |
 | `mongodb.operations` | table | Operations executing now, longest first: user, namespace, plan, the command's shape without its values | prod, dev |
+| `mongodb.flow` | flow | MongoDB's part of the traffic map: operations per second by kind, connections |  |
 | `mongodb.ops` | sparkline | Operations per second over time | prod, dev |
 | `mongodb.connections` | sparkline | Open connections over time |  |
 | `mongodb.slow` | table | The profiler's latest operations (system.profile): time, plan, documents examined vs returned. Needs profiling on | prod, dev |
@@ -130,6 +133,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `mysql.stats` | stat | Queries/s, threads, connections, slow queries, table cache | prod, dev |
 | `mysql.queries` | table | What the server is executing right now, longest first | prod, dev |
 | `mysql.history` | logstream | Statements as they finish: who, how long, rows, SQL. Scrolls; old ones drop off (performance_schema) | prod, dev |
+| `mysql.flow` | flow | MySQL's part of the traffic map: statements per second, how many were slow, threads running |  |
 | `mysql.qps` | sparkline | Statements per second over time | prod, dev |
 | `mysql.threads` | sparkline | Threads executing a statement over time |  |
 | `mysql.traffic` | sparkline | Bytes received plus sent per second |  |
@@ -171,6 +175,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `phpfpm.cpu` | sparkline | CPU used by the pool's workers over time (100% = one core) |  |
 | `phpfpm.queue` | sparkline | Requests waiting for a worker over time |  |
 | `phpfpm.errors` | logstream | php-fpm and PHP errors | prod, dev |
+| `phpfpm.flow` | flow | This pool's part of the traffic map: requests per second and how busy the workers are |  |
 
 ## postgres
 
@@ -178,6 +183,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 |---|---|---|---|
 | `postgres.stats` | stat | Version, uptime, transactions/s, connections, cache hit rate, deadlocks, temp files | prod, dev |
 | `postgres.queries` | table | Sessions executing a statement or idle in a transaction, longest first | prod, dev |
+| `postgres.flow` | flow | PostgreSQL's part of the traffic map: transactions per second, rollbacks, busy connections |  |
 | `postgres.tps` | sparkline | Commits plus rollbacks per second over time | prod, dev |
 | `postgres.connections` | sparkline | Client connections over time |  |
 | `postgres.locks` | table | Sessions waiting for a lock and who holds it | prod, dev |
@@ -194,6 +200,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `rabbitmq.messages` | sparkline | Messages in all queues (ready + unacked) over time | default, prod, dev, tv |
 | `rabbitmq.ready` | sparkline | Messages ready to be delivered over time |  |
 | `rabbitmq.unacked` | sparkline | Delivered but not yet acknowledged messages over time |  |
+| `rabbitmq.flow` | flow | RabbitMQ's part of the traffic map: messages published per second, how many wait |  |
 | `rabbitmq.publish` | sparkline | Messages published per second | default, prod, dev, tv |
 | `rabbitmq.deliver` | sparkline | Messages delivered to consumers per second |  |
 | `rabbitmq.ack` | sparkline | Messages acknowledged per second |  |
@@ -213,6 +220,7 @@ This file is generated: `go run ./internal/docshots widgets`.
 | Widget | Type | Shows | In presets |
 |---|---|---|---|
 | `redis.stats` | stat | Version, role, uptime, clients, operations/s, hit rate, memory, keys, evictions | prod, dev |
+| `redis.flow` | flow | Redis's part of the traffic map: commands per second, hits and misses |  |
 | `redis.ops` | sparkline | Commands processed per second over time | prod, dev |
 | `redis.memory` | sparkline | Memory used by the dataset and overhead over time (against maxmemory when set) | prod, dev |
 | `redis.clients` | sparkline | Client connections over time |  |
