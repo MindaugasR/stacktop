@@ -133,6 +133,17 @@ func (g *gen) snapshots(now time.Time) {
 		[]string{"cpu1", fmt.Sprintf("%.0f", g.wave(35, 20, 31, 1)), "2790"},
 		[]string{"cpu2", fmt.Sprintf("%.0f", g.wave(30, 20, 32, 2)), "2801"},
 		[]string{"cpu3", fmt.Sprintf("%.0f", g.wave(42, 20, 33, 3)), "2799"}))
+	g.emit("system.memory.top", tbl([]string{"PROGRAM", ">PROCS", ">MEM", ">% OF RAM", ">BIGGEST"},
+		[]string{"mysqld", "1", "3.1G", "19.4%", "3.1G (pid 2210)"},
+		[]string{"php-fpm", "20", "2.4G", "15.0%", "131M (pid 3342)"},
+		[]string{"redis-server", "1", "612M", "3.7%", "612M (pid 1420)"},
+		[]string{"dockerd", "1", "88M", "0.5%", "88M (pid 905)"},
+		[]string{"nginx", "5", "74M", "0.5%", "42M (pid 1180)"}))
+	g.emit("system.cpu.top", tbl([]string{">PID", ">CPU%", ">MEM", "COMMAND"},
+		[]string{"2210", fmt.Sprintf("%.1f", g.wave(38, 15, 40, 1)), "3.1G", "mysqld"},
+		[]string{"3341", fmt.Sprintf("%.1f", g.wave(21, 10, 30, 0)), "128M", "php-fpm"},
+		[]string{"3342", fmt.Sprintf("%.1f", g.wave(18, 10, 31, 1)), "131M", "php-fpm"},
+		[]string{"1180", fmt.Sprintf("%.1f", g.wave(6, 3, 44, 0)), "42M", "nginx"}))
 	g.emit("system.memory.info", stat("total", "16.0G", "used", "6.2G", "cache", "7.9G", "free", "1.9G", "swap", "0 / 2.0G"))
 	g.emit("system.disk.mounts", tbl([]string{"MOUNT", "DEVICE", ">SIZE", ">USED", ">USE%"},
 		[]string{"/", "/dev/nvme0n1p2", "250G", "118G", "47%"},

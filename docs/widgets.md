@@ -263,6 +263,8 @@ This file is generated: `go run ./internal/docshots widgets`.
 | `system.processes` | table | Top processes by CPU | prod |
 | `system.cpu.info` | stat | CPU model, clock, load average and time split |  |
 | `system.cpu.cores` | table | Utilization and clock per logical CPU |  |
+| `system.cpu.top` | table | Processes by CPU (100% = one core), like top |  |
+| `system.memory.top` | table | Resident memory per program, all its processes added up. Shared pages count once per process, so a pool of workers shows more than it really takes |  |
 | `system.memory.info` | stat | Memory and swap breakdown |  |
 | `system.disk.mounts` | table | Mounted filesystems and their usage |  |
 | `system.disk.io` | table | Throughput and busy time per block device |  |
